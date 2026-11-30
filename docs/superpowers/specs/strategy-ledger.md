@@ -388,6 +388,42 @@ orders only after the demo path is proven and it has a live record.
 
 ---
 
+## 2026-11-30 — Per-condition breakdown and three filter tests
+
+**Method.** `scripts/rule_breakdown.py` replays the live workers (live gates,
+expiry, CSV + fresh Yahoo, mid costs) and tags every trade with its entry
+conditions: session, weekday, direction, 200-EMA trend, zone age/width/depth,
+stop size, volatility; for ARLB also the Asian range and breakout size. Each
+split is shown for train and out-of-sample separately. About 30 splits were
+checked, so one or two "consistent" ones are expected by chance. Most
+splits flipped between the halves (e.g. gold Mondays +0.73R/t train,
+−0.10R/t test). Three leads were then tested properly with
+`scripts/filter_tests.py` (same start candle for all variants).
+
+| Variant | Train n, PF, R/t | Test n, PF, R/t | Verdict |
+|---|---|---|---|
+| Gold baseline | 160, 1.14, +0.09 | 114, 1.32, +0.19 | |
+| Gold, skip New York hours (candle open 12–20 UTC) | 134, 1.53, +0.31 | 98, 1.29, +0.18 | ❌ train only |
+| Gold, confidence cutoff 0.55 (no bonus needed) | 232, 1.31, +0.19 | 158, 1.13, +0.08 | ❌ train only |
+| ARLB EUR+GBP baseline | 234, 1.14, +0.09 | 123, 1.36, +0.22 | |
+| ARLB EUR+GBP + B4 (1H EMA200 trend gate) | 135, 1.28, +0.18 | 72, 2.20, +0.58 | ✅ passes on combined book |
+
+- **Gold filters — ❌ FAIL.** Both improve train and not test, the same
+  pattern as B3. Live gold also disagrees with the New York idea (New York
+  hours +1R in 11 trades, other hours −1R in 13).
+- **B4 — ✅ passes the 2026-09-25 bar on the combined book** (test PF
+  1.36 → 2.20 on 72 test trades, 95% CI of R/t +0.24..+0.91 vs
+  −0.03..+0.49). It improves both pairs in both slices (EURUSD test PF
+  1.15 → 2.09, GBPUSD 1.62 → 2.32, 36 test trades each, still under 50 per
+  pair). Removed trades: test −0.28R/t, train about −0.02R/t, so most of the
+  gain is in the newer slice. Cost: trades drop from ~1.2 to ~0.7 per pair
+  per week. Live period since 10-19 (replay): baseline +6.4R in 14 trades,
+  B4 +5.5R in 9, i.e. no difference yet.
+- **Not enabled.** Enabling it means `htf_trend_filter: true` in both
+  ARLB tuned configs, and the live worker's candle history must cover the
+  200-EMA warmup. Decision left to the user, after the 2026-12-07 demo
+  review, so the demo measures one unchanged strategy.
+
 ## Validated, live
 
 ### Order Block Retest
