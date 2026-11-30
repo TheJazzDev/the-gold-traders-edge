@@ -17,7 +17,10 @@
     "atr_period": 14,
     "breakout_buffer_atr": 0.1,
     "sl_buffer_atr": 0.3,
-    "default_rr_ratio": 2.0
+    "default_rr_ratio": 2.0,
+    "htf_trend_filter": true,
+    "trend_ema_period": 200,
+    "trend_slope_candles": 24
   },
   "enabled": true,
   "expiry_hours": null,
@@ -33,5 +36,5 @@
     "win_rate": 44.680851063829785,
     "net_profit_pct": 34.76530337030703
   },
-  "note": "Default (untuned) parameters, deliberately not swept \u2014 see docs/superpowers/specs/2026-09-09-gbpusd-asian-range-breakout-design.md and strategy-ledger.md's methodology note on why a sweep was skipped."
+  "note": "Default (untuned) parameters, deliberately not swept \u2014 see docs/superpowers/specs/2026-09-09-gbpusd-asian-range-breakout-design.md and strategy-ledger.md's methodology note on why a sweep was skipped. 2026-11-30: 1H EMA200 trend gate (B4) switched on after passing the held-out test on EURUSD+GBPUSD combined (test PF 1.36 -> 2.20, 72 test trades); see the 2026-11-30 strategy-ledger.md entry. The train/test figures above predate it."
 }

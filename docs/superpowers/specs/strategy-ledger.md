@@ -419,10 +419,12 @@ splits flipped between the halves (e.g. gold Mondays +0.73R/t train,
   gain is in the newer slice. Cost: trades drop from ~1.2 to ~0.7 per pair
   per week. Live period since 10-19 (replay): baseline +6.4R in 14 trades,
   B4 +5.5R in 9, i.e. no difference yet.
-- **Not enabled.** Enabling it means `htf_trend_filter: true` in both
-  ARLB tuned configs, and the live worker's candle history must cover the
-  200-EMA warmup. Decision left to the user, after the 2026-12-07 demo
-  review, so the demo measures one unchanged strategy.
+- **Enabled 2026-11-30 at the user's request** (`htf_trend_filter: true`,
+  EMA 200, slope 24 in eurusd_1h.json and gbpusd_1h.json; USDJPY stays off,
+  untested). The worker already sizes its candle fetch for the gate's
+  600-candle EMA warmup (lookback 650). Judge ARLB-with-B4 from
+  2026-12-01 on; trades before that ran without it, so parity replays over
+  windows that start earlier will show those older trades as live-only.
 
 ## Validated, live
 

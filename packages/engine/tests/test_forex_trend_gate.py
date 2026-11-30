@@ -74,3 +74,23 @@ class TestWorkerFetchesEnoughForTheGate:
              patch.object(svc, "SignalOutcomeTracker"):
             worker._run()
         assert mock_feed.call_args.kwargs["lookback_periods"] > 600
+
+
+class TestShippedConfigs:
+    """B4 passed the 2026-11-30 held-out test on EURUSD + GBPUSD only (see
+    strategy-ledger.md). USDJPY was never tested with it, so it stays off."""
+
+    @staticmethod
+    def config(name):
+        path = Path(__file__).parent.parent / 'tuned_configs' / name
+        return json.loads(path.read_text())['config']
+
+    def test_eurusd_and_gbpusd_trade_with_the_trend_only(self):
+        for name in ('eurusd_1h.json', 'gbpusd_1h.json'):
+            config = self.config(name)
+            assert config['htf_trend_filter'] is True, name
+            assert config['trend_ema_period'] == 200, name
+            assert config['trend_slope_candles'] == 24, name
+
+    def test_usdjpy_keeps_the_gate_off(self):
+        assert self.config('usdjpy_1h.json').get('htf_trend_filter', False) is False
