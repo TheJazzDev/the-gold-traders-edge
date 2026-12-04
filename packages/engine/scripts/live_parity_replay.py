@@ -29,6 +29,7 @@ from data.realtime_feed import YahooFinanceDataFeed  # noqa: E402
 from services.weekly_parity import ParityTarget, build_weekly_parity_text  # noqa: E402
 from signals.forex_session_strategy import ForexSessionStrategy  # noqa: E402
 from signals.gold_strategy import GoldStrategy  # noqa: E402
+from signals.lookback import live_lookback_periods  # noqa: E402
 
 API = 'https://the-gold-traders-edge-production.up.railway.app'
 WORKERS = [('XAUUSD', GoldStrategy, '1h.json'),
@@ -52,13 +53,10 @@ def _targets(settings):
                 strategy.rules_enabled[name] = name in settings['enabled_strategies']
             else:
                 strategy.rules_enabled[name] = symbol in settings['enabled_forex_symbols']
-        # Same lookback live derives in TimeframeWorker._run.
-        gate = strategy.config.get('trend_lookback') or (
-            strategy.config.get('lookback_candles', 0) + strategy.config.get('atr_period', 0))
         targets.append(ParityTarget(
             symbol=symbol, timeframe='1h', strategy=strategy,
             min_rr=float(settings['min_rr_ratio']), min_confidence=float(settings['min_confidence']),
-            expiry_hours=tuned.get('expiry_hours', 48.0), warmup=max(200, gate + 50)))
+            expiry_hours=tuned.get('expiry_hours', 48.0), warmup=live_lookback_periods(strategy.config)))
     return targets
 
 

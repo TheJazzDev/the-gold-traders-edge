@@ -38,7 +38,7 @@ from signals.subscribers.dedup_subscriber import DeduplicationSubscriber
 from signals.signal_deduplicator import get_deduplicator
 from signals.outcome_tracker import SignalOutcomeTracker
 from signals.open_signal_gate import make_open_signal_checker
-from analysis.trend_gate import warmup_candles
+from signals.lookback import live_lookback_periods
 from trading.mt5_config import MT5Config
 from trading.mt5_connection import create_mt5_connection
 from trading.risk_manager import get_shared_risk_manager
@@ -344,30 +344,9 @@ class TimeframeWorker:
                         by_worker[self.worker_id] = candle_time.isoformat()
                         setting.set_typed_value(by_worker)
 
-            # GoldStrategy.evaluate() refuses to evaluate any rule until
-            # current_idx >= max(config['trend_lookback'], 60) (silently
-            # returns None, no log, no exception). The data feed/generator
-            # both default lookback_periods to 200 candles, which is a
-            # no-op with the untuned default config (trend_lookback=50) but
-            # is exactly equal to the 1h tuned config's trend_lookback=200 —
-            # current_idx then maxes out at 199, permanently below the gate,
-            # so no signal could ever fire. Size the fetch comfortably above
-            # whatever the active config actually requires.
-            #
-            # ForexSessionStrategy has no trend_lookback key at all — its
-            # own gate is lookback_candles + atr_period (26 by default), a
-            # much smaller window. Branch on which key the config actually
-            # has rather than assuming gold's shape.
-            if 'trend_lookback' in strategy.config:
-                min_gate = strategy.config['trend_lookback']
-            else:
-                min_gate = strategy.config.get('lookback_candles', 0) + strategy.config.get('atr_period', 0)
-            # The trend gate reads a fixed EMA warm-up window (see
-            # analysis/trend_gate.py); fetch at least that, or the gate
-            # would sit at SIDEWAYS and block every signal.
-            if strategy.config.get('htf_trend_filter'):
-                min_gate = max(min_gate, warmup_candles(strategy.config['trend_ema_period']))
-            lookback_periods = max(200, min_gate + 50)
+            # Sized above every gate the config has (see signals/lookback.py);
+            # the parity replay uses the same function.
+            lookback_periods = live_lookback_periods(strategy.config)
 
             # Create data feed (use setting or environment variable)
             datafeed_type = os.getenv('DATA_FEED_TYPE', 'yahoo')  # Default to yahoo for backward compatibility
