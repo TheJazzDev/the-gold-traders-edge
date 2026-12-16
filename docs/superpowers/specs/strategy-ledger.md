@@ -620,6 +620,24 @@ Europe/Athens; checked against Dukascopy UTC 1H, 0 h shift on all 6 pairs.
   deepens the book's max DD (1.8% -> 2.1-3.2%). The setup works on EURUSD
   (+0.33 R/t test) and weakly on GBPUSD (+0.09 R/t test, +0.05 all).
 
+## Session-based FX test (2026-12-16, main session)
+
+scripts/session_fx_test.py, rules committed before running (684f2dc) and
+reviewed by the scalping session. HFM M1 2019-2026 from MT5. Costs: real HFM
+spread + 0.4 pip + current HFM swap. ARLB idea at each pair's own session,
+no per-pair tuning; 6 pairs tested, Bonferroni bar (one-sided 99.17%).
+
+- **All 6 FAIL, negative in both periods.** R/trade A (2019-22) / B (2023-26):
+  USDJPY -0.10 / -0.01, EURJPY -0.05 / -0.08, GBPJPY -0.08 / -0.12 (Tokyo,
+  range 17-24 UTC, entry 00, no Mondays); AUDUSD -0.04 / -0.12, NZDUSD -0.08 /
+  -0.11 (Tokyo); USDCAD -0.17 / -0.05 (New York time, range 03-08, entry 08).
+  The news filter doesn't change any verdict.
+- **Warning on the live setup: the London references were NEGATIVE in
+  2019-2022** on HFM data with real costs: EURUSD -0.025 R/t (165 trades),
+  GBPUSD -0.038 (182); positive only in 2023-2026 (EURUSD +0.13, GBPUSD +0.05).
+  The ARLB edge may belong to the recent market rather than be a lasting one.
+  Watch the live stop rule and the weekly parity report closely.
+
 ## Session methodology note
 
 The squeeze breakout and fib confluence attempts both went through a

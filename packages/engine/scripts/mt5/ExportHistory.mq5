@@ -109,9 +109,9 @@ void OnStart()
          TerminalInfoInteger(TERMINAL_MAXBARS));
    string symbols[];
    int count = StringSplit(InpSymbols, ',', symbols);
-   ExportSwaps(symbols, count);
    if(InpSwapsOnly)
      {
+      ExportSwaps(symbols, count); // only here, so a history run never overwrites it
       Print("EXPORT done");
       return;
      }
