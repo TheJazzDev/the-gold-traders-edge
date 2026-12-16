@@ -36,8 +36,8 @@ RAW = ENGINE / 'data' / 'raw' / 'dukascopy'
 OUT = ENGINE / 'data' / 'processed'
 BASE_URL = 'https://datafeed.dukascopy.com/datafeed'
 RECORD = struct.Struct('>IIIIIf')
-WORKERS = 4
-RETRIES = 3
+WORKERS = 2
+RETRIES = 8
 
 
 def scale_for(pair: str) -> float:
@@ -87,7 +87,12 @@ def fetch_raw(pair: str, day: date) -> bytes:
     last_error = None
     for attempt in range(RETRIES):
         try:
+            time.sleep(0.15)  # stay under the rate limit
             response = _session().get(url_for(pair, day), timeout=60)
+            if response.status_code == 429:  # rate limited: back off, keep the session
+                last_error = "429 Too Many Requests"
+                time.sleep(30 * (attempt + 1))
+                continue
             if response.status_code == 404:
                 content = b''
             else:
