@@ -62,6 +62,7 @@ bool GteReportClose(const long signalId, const ulong ticket)
    double profit = 0.0;
    double exitPrice = 0.0;
    string closeReason = "";
+   double volumeIn = 0.0, volumeOut = 0.0;
    for(int i = 0; i < HistoryDealsTotal(); i++)
      {
       ulong deal = HistoryDealGetTicket(i);
@@ -69,14 +70,19 @@ bool GteReportClose(const long signalId, const ulong ticket)
          continue;
       profit += HistoryDealGetDouble(deal, DEAL_PROFIT) + HistoryDealGetDouble(deal, DEAL_SWAP)
                 + HistoryDealGetDouble(deal, DEAL_COMMISSION);
+      if(HistoryDealGetInteger(deal, DEAL_ENTRY) == DEAL_ENTRY_IN)
+         volumeIn += HistoryDealGetDouble(deal, DEAL_VOLUME);
       if(HistoryDealGetInteger(deal, DEAL_ENTRY) == DEAL_ENTRY_OUT)
         {
+         volumeOut += HistoryDealGetDouble(deal, DEAL_VOLUME);
          exitPrice = HistoryDealGetDouble(deal, DEAL_PRICE);
          closeReason = GteCloseReason(HistoryDealGetInteger(deal, DEAL_REASON));
         }
      }
-   if(closeReason == "")
-      return false; // the closing deal is not in history yet
+   // A protection close is an earlier OUT deal, so wait until the OUT
+   // volume covers the IN volume: only then is the final deal in history.
+   if(closeReason == "" || volumeOut < volumeIn - 1e-8)
+      return false;
 
    string json = "{\"exit_price\":" + GteNumber(exitPrice) + ",\"profit\":" + GteNumber(profit)
                  + ",\"close_reason\":\"" + closeReason + "\"}";

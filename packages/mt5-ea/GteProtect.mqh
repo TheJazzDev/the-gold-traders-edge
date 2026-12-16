@@ -6,10 +6,11 @@
 //| The rule comes from the API's PROTECT line and is kept in        |
 //| terminal globals, so it still works when the API is unreachable. |
 //| Per signal:                                                      |
-//|   prot   -> protection started (set BEFORE closing anything, so  |
-//|             a restart never closes a second time)                |
+//|   prot   -> triggered (recorded before anything is closed)       |
+//|   pvol   -> volume at the trigger: below it, the close happened  |
+//|   pfrac / ptry -> share to close, attempts so far                |
 //|   pstop  -> the stop the rest should have                        |
-//|   plots / pprice -> what was closed, for the report              |
+//|   plots / pprice -> what was closed (set when done), for the report|
 //|   prep   -> the /protect report was accepted                     |
 //+------------------------------------------------------------------+
 #ifndef GTE_PROTECT_MQH
@@ -95,7 +96,72 @@ bool GteEnsureStop(const ulong ticket, const double target)
    return false;
   }
 
-void GteProtectOne(const long signalId, const ulong ticket, const double frac,
+#define GTE_PROTECT_MAX_TRIES 30
+
+bool GteIsHedging()
+  {
+   return AccountInfoInteger(ACCOUNT_MARGIN_MODE) == ACCOUNT_MARGIN_MODE_RETAIL_HEDGING;
+  }
+
+// Close `lots` of the position. Hedging: close part of that ticket.
+// Netting: an opposite deal of `lots` reduces the one net position.
+bool GteClosePart(const ulong ticket, const string symbol, const bool isBuy, const double lots, double &price)
+  {
+   gteProtectTrade.SetExpertMagicNumber(InpMagic);
+   gteProtectTrade.SetDeviationInPoints(InpSlippagePoints);
+   gteProtectTrade.SetTypeFillingBySymbol(symbol); // CTrade defaults to FOK, which not every symbol allows
+   bool done = GteIsHedging()
+               ? gteProtectTrade.PositionClosePartial(ticket, lots)
+               : (isBuy ? gteProtectTrade.Sell(lots, symbol) : gteProtectTrade.Buy(lots, symbol));
+   uint retcode = gteProtectTrade.ResultRetcode();
+   if(!done || (retcode != TRADE_RETCODE_DONE && retcode != TRADE_RETCODE_DONE_PARTIAL))
+     {
+      Print("GTE: partial close failed on ", ticket, ": ", retcode, " ", gteProtectTrade.ResultRetcodeDescription());
+      return false;
+     }
+   if(gteProtectTrade.ResultPrice() > 0.0)
+      price = gteProtectTrade.ResultPrice();
+   return true;
+  }
+
+// The partial close, retried until it goes through. The position's volume
+// is the source of truth: once it is below the volume at the trigger
+// (pvol) the close happened, even if a restart lost the record of it, so
+// it is never sent twice.
+void GteFinishClose(const long signalId, const ulong ticket, const string symbol, const bool isBuy,
+                    const double frac)
+  {
+   double volume = PositionGetDouble(POSITION_VOLUME);
+   double startVolume = GteGet("pvol", signalId);
+   MqlTick tick;
+   double price = SymbolInfoTick(symbol, tick) ? (isBuy ? tick.bid : tick.ask) : 0.0;
+   double step = SymbolInfoDouble(symbol, SYMBOL_VOLUME_STEP);
+
+   if(volume < startVolume - step / 2.0)
+     {
+      GteSet("plots", signalId, startVolume - volume); // closed earlier; the record was lost
+      GteSet("pprice", signalId, price > 0.0 ? price : PositionGetDouble(POSITION_PRICE_OPEN));
+      return;
+     }
+   double lots = GteSplitLots(symbol, startVolume, frac);
+   if(lots <= 0.0 || GteGet("ptry", signalId) >= GTE_PROTECT_MAX_TRIES)
+     {
+      if(lots > 0.0)
+         Print("GTE: giving up the partial close on ", ticket, " after ", GTE_PROTECT_MAX_TRIES, " tries");
+      GteSet("plots", signalId, 0.0); // too small to split, or the broker keeps refusing: stop move only
+      GteSet("pprice", signalId, price > 0.0 ? price : PositionGetDouble(POSITION_PRICE_OPEN));
+      return;
+     }
+   GteSet("ptry", signalId, GteGet("ptry", signalId) + 1.0);
+   if(GteClosePart(ticket, symbol, isBuy, lots, price))
+     {
+      GteSet("plots", signalId, lots);
+      GteSet("pprice", signalId, price);
+      Print("GTE: signal ", signalId, " protected: closed ", lots, " lots at ", price);
+     }
+  }
+
+void GteProtectOne(const long signalId, const ulong ticket, const bool ruleOn, const double frac,
                    const double trig, const double stopR)
   {
    if(!PositionSelectByTicket(ticket))
@@ -109,14 +175,16 @@ void GteProtectOne(const long signalId, const ulong ticket, const double frac,
 
    if(GteHas("prot", signalId))
      {
-      if(!GteHas("plots", signalId)) // cut off before the close: never close now
-        {
-         GteSet("plots", signalId, 0.0);
-         GteSet("pprice", signalId, open);
-        }
-      GteEnsureStop(ticket, GteGet("pstop", signalId)); // finish a move cut short
+      // Already triggered: finish whatever is left, even if the rule has
+      // been switched off since (the trade was protected under it).
+      if(!GteHas("plots", signalId))
+         GteFinishClose(signalId, ticket, symbol, isBuy, GteGet("pfrac", signalId));
+      if(PositionSelectByTicket(ticket))
+         GteEnsureStop(ticket, GteGet("pstop", signalId));
       return;
      }
+   if(!ruleOn)
+      return;
 
    MqlTick tick;
    if(!SymbolInfoTick(symbol, tick))
@@ -125,35 +193,18 @@ void GteProtectOne(const long signalId, const ulong ticket, const double frac,
    if(move < trig * risk)
       return;
 
-   double target = isBuy ? open + stopR * risk : open - stopR * risk;
-   GteSet("pstop", signalId, target);
-   GteSet("prot", signalId, (double)TimeCurrent()); // before closing: never twice
-
-   double volume = PositionGetDouble(POSITION_VOLUME);
-   double lots = GteSplitLots(symbol, volume, frac);
-   double price = isBuy ? tick.bid : tick.ask;
-   if(lots > 0.0)
-     {
-      gteProtectTrade.SetExpertMagicNumber(InpMagic);
-      gteProtectTrade.SetDeviationInPoints(InpSlippagePoints);
-      if(gteProtectTrade.PositionClosePartial(ticket, lots))
-         price = gteProtectTrade.ResultPrice() > 0.0 ? gteProtectTrade.ResultPrice() : price;
-      else
-        {
-         Print("GTE: partial close failed on ", ticket, ": ", gteProtectTrade.ResultRetcodeDescription());
-         lots = 0.0;
-        }
-     }
-   GteSet("plots", signalId, lots);
-   GteSet("pprice", signalId, price);
-   Print("GTE: signal ", signalId, " protected: closed ", lots, " lots at ", price);
-   GteEnsureStop(ticket, target);
+   GteSet("pstop", signalId, isBuy ? open + stopR * risk : open - stopR * risk);
+   GteSet("pfrac", signalId, frac);
+   GteSet("pvol", signalId, PositionGetDouble(POSITION_VOLUME));
+   GteSet("prot", signalId, (double)TimeCurrent()); // recorded before anything is closed
+   GteFinishClose(signalId, ticket, symbol, isBuy, frac);
+   if(PositionSelectByTicket(ticket))
+      GteEnsureStop(ticket, GteGet("pstop", signalId));
   }
 
 void GteProtectAll()
   {
-   if(GteCfg(GTE_CFG_ON, 1.0) < 0.5)
-      return;
+   bool ruleOn = GteCfg(GTE_CFG_ON, 1.0) >= 0.5;
    double frac = GteCfg(GTE_CFG_FRAC, 0.5);
    double trig = GteCfg(GTE_CFG_TRIG, 0.5);
    double stopR = GteCfg(GTE_CFG_STOP, 0.0);
@@ -161,7 +212,7 @@ void GteProtectAll()
    long signalIds[];
    int count = GteTrackedSignals(signalIds);
    for(int i = 0; i < count; i++)
-      GteProtectOne(signalIds[i], (ulong)GteGet("pos", signalIds[i]), frac, trig, stopR);
+      GteProtectOne(signalIds[i], (ulong)GteGet("pos", signalIds[i]), ruleOn, frac, trig, stopR);
   }
 
 // Repeated every cycle until the API answers.

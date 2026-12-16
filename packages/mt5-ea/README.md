@@ -32,9 +32,13 @@ symbol), so it keeps working when the API is unreachable.
   set from the dashboard's Controls page (`trade_protection_enabled`,
   `protection_close_fraction`, `protection_trigger_r`, `protection_stop_r`),
   and is saved in terminal globals (`GTE_cfg_*`).
-- `prot` is recorded before anything is closed, so a restart never closes a
-  second time; it only finishes moving the stop. A stop is never moved
-  back towards more risk.
+- `prot` and the volume at the trigger (`pvol`) are recorded before anything
+  is closed. The partial close is retried (up to 30 tries) only while the
+  volume is still `pvol`, so a restart never closes a second time. A stop is
+  never moved back towards more risk. Switching the rule off stops new
+  triggers but finishes trades already protected.
+- Hedging accounts close part of the ticket; netting accounts send an
+  opposite deal of the same size. The filling mode is taken from the symbol.
 - When the volume can't be split (either part below the minimum lot) only
   the stop moves.
 - The partial close is reported to `POST /v1/ea/orders/{id}/protect`, and the

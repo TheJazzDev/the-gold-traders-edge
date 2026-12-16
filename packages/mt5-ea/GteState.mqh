@@ -34,7 +34,8 @@ void GteSet(const string field, const long signalId, const double value)
 
 void GteForget(const long signalId)
   {
-   string fields[] = {"try", "pos", "rep", "sl", "tp", "prot", "pstop", "plots", "pprice", "prep"};
+   string fields[] = {"try", "pos", "rep", "sl", "tp", "prot", "pstop", "plots", "pprice", "prep",
+                       "pvol", "pfrac", "ptry"};
    for(int i = 0; i < ArraySize(fields); i++)
       GlobalVariableDel(GteKey(fields[i], signalId));
   }

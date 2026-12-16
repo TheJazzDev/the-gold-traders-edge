@@ -47,6 +47,8 @@ int OnInit()
       Alert("GTE: this is not a demo account. Set InpAllowLiveAccount to true to trade it.");
       return INIT_PARAMETERS_INCORRECT;
      }
+   if(AccountInfoInteger(ACCOUNT_MARGIN_MODE) != ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)
+      Print("GTE: this account nets positions; trade protection closes part with an opposite deal");
    EventSetTimer(1); // protection checks every second; the API is polled every InpPollSeconds
    GteShowStatus();
    return INIT_SUCCEEDED;
