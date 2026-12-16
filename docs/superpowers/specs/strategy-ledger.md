@@ -637,6 +637,17 @@ no per-pair tuning; 6 pairs tested, Bonferroni bar (one-sided 99.17%).
   GBPUSD -0.038 (182); positive only in 2023-2026 (EURUSD +0.13, GBPUSD +0.05).
   The ARLB edge may belong to the recent market rather than be a lasting one.
   Watch the live stop rule and the weekly parity report closely.
+- **Independent check (scalping session, separate code, same files): confirmed.**
+  12 of 16 figures within 0.001R, the rest within 0.011, same verdicts.
+  EURUSD+GBPUSD live setup: A -0.032 R/t (95% -0.12..+0.05), B +0.087
+  (+0.00..+0.17), all years +0.024 (-0.03..+0.09), n=657. **The EMA200 gate
+  (B4) explains most of the A/B gap**: it was chosen on 2023-26 and works the
+  wrong way on 2019-22 (the trades it removed made +0.100 R/t in A). Gate off
+  is about zero in both periods. Not caused by protection or costs. 2019-26 at
+  0.5% risk: +8.0%, max DD 10.6%, lowest -8.1%.
+- **Status: ARLB and the B4 gate are NOT CONFIRMED on 2019-22.** Keep the
+  demo at 0.25%; not for a paid challenge. Don't switch the gate off because
+  of this (that would be fitting again; gate-off is ~0 in both periods).
 
 ## Session methodology note
 
