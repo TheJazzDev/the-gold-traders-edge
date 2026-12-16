@@ -1,6 +1,6 @@
 # Gold scalping: find the reactions, then build the bot
 
-Date: 2026-12-16. Status: draft, awaiting approval.
+Date: 2026-12-16. Status: approved by the user 2026-12-16.
 
 Items marked **(my call)** were chosen by Claude, not stated by the user.
 
