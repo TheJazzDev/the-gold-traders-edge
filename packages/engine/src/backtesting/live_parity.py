@@ -21,6 +21,7 @@ import pandas as pd
 
 from backtesting.engine import BacktestEngine, BacktestResult, Signal, Trade, TradeStatus
 from trading.protection import ProtectionRule
+from signals.news_calendar import is_news_day
 from signals.realtime_generator import SignalValidator
 
 # Matches the live `min_rr_ratio` / `min_confidence` settings.
@@ -31,9 +32,13 @@ StrategyFunc = Callable[[pd.DataFrame, int], Optional[Signal]]
 
 
 def live_gated_strategy_func(strategy, min_rr: float = PRODUCTION_MIN_RR,
-                             min_confidence: float = PRODUCTION_MIN_CONFIDENCE) -> StrategyFunc:
-    """Wrap strategy.evaluate so only signals live would publish get through."""
+                             min_confidence: float = PRODUCTION_MIN_CONFIDENCE,
+                             skip_news_days: bool = False) -> StrategyFunc:
+    """Wrap strategy.evaluate so only signals live would publish get through.
+    `skip_news_days` mirrors the live skip_news_days setting (NFP/FOMC days)."""
     def strategy_func(df, idx):
+        if skip_news_days and is_news_day(df.index[idx]):
+            return None
         signal = strategy.evaluate(df, idx)
         if signal is None or signal.confidence < min_confidence:
             return None

@@ -182,6 +182,17 @@ DEFAULT_SETTINGS = [
         'requires_restart': False,
     },
 
+    {
+        'key': 'skip_news_days',
+        'category': SettingCategory.TRADING,
+        'value': 'true',
+        'value_type': 'bool',
+        'default_value': 'true',
+        'description': 'No new trades on US jobs report (NFP) and Fed decision (FOMC) days',
+        'editable': True,
+        'requires_restart': False,
+    },
+
     # ==================== RISK MANAGEMENT ====================
     {
         'key': 'max_risk_per_trade',

@@ -156,3 +156,16 @@ def test_weekly_report_sees_a_trade_opened_before_its_week(tmp_path, monkeypatch
     assert seen == ['EURUSD']
     from trading.protection import ProtectionRule
     assert rules == [ProtectionRule()]  # replay uses the live rule (defaults: no settings rows)
+
+
+def test_target_carries_the_news_filter_into_the_replay(monkeypatch):
+    import services.weekly_parity as wp
+    seen = []
+    real = wp.live_gated_strategy_func
+    monkeypatch.setattr(wp, 'live_gated_strategy_func',
+                        lambda *a, **k: seen.append(k.get('skip_news_days')) or real(*a, **k))
+    target = ParityTarget(symbol='GBPUSD', timeframe='1h', strategy=LondonOpenLong(), min_rr=1.5,
+                          min_confidence=0.6, expiry_hours=48, warmup=30, skip_news_days=True)
+    live = [_live('2026-09-30 07:00', 'closed_sl', -5.0)]
+    build_weekly_parity_text([target], live, _candles, days=3, now=NOW)
+    assert seen == [True]

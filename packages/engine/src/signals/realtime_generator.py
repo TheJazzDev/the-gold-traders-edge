@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from data.realtime_feed import RealtimeDataFeed, create_datafeed, timeframe_minutes
 from signals.gold_strategy import GoldStrategy
 from signals.outcome_tracker import SignalOutcomeTracker
+from signals.news_calendar import is_news_day
 from signals.candle_log import format_candle_log
 from backtesting.engine import Signal as StrategySignal, TradeDirection
 from instruments import price_to_pips
@@ -153,8 +154,10 @@ class SignalValidator:
         min_rr_ratio: float = 1.5,
         min_confidence: float = 0.0,
         max_entry_deviation: float = 0.05,  # 5%
-        duplicate_window_hours: int = 4
+        duplicate_window_hours: int = 4,
+        skip_news_days: bool = False,  # live turns it on from the skip_news_days setting
     ):
+        self.skip_news_days = skip_news_days
         self.min_rr_ratio = min_rr_ratio
         self.min_confidence = min_confidence
         self.max_entry_deviation = max_entry_deviation
@@ -212,6 +215,10 @@ class SignalValidator:
         # Check basic validity
         if not self._is_valid_signal(signal):
             logger.warning(f"Invalid signal structure: {signal}")
+            return None
+
+        if self.skip_news_days and is_news_day(signal.time):
+            logger.info(f"{symbol}: {signal.time} is an NFP/FOMC day. Skipping new trades.")
             return None
 
         if signal.confidence < self.min_confidence:

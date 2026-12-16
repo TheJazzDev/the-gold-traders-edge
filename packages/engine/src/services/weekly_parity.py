@@ -29,6 +29,7 @@ class ParityTarget:
     min_confidence: float
     expiry_hours: Optional[float]  # None = never expires
     warmup: int  # candles of history live evaluates with (its lookback_periods)
+    skip_news_days: bool = False  # the live validator's NFP/FOMC filter
 
 
 def clone_strategy(strategy):
@@ -92,7 +93,8 @@ def build_weekly_parity_text(
         candles_needed = target.warmup + days * 24 + 48
         df = fetch_candles(target, candles_needed)
         func = live_gated_strategy_func(clone_strategy(target.strategy),
-                                        min_rr=target.min_rr, min_confidence=target.min_confidence)
+                                        min_rr=target.min_rr, min_confidence=target.min_confidence,
+                                        skip_news_days=target.skip_news_days)
         replay += replay_outcomes(target.symbol, df, func, start=start,
                                   warmup=target.warmup, expiry_hours=target.expiry_hours,
                                   protection=protection)

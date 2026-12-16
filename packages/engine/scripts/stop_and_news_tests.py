@@ -22,9 +22,7 @@ Run from packages/engine:
 import contextlib
 import io
 import sys
-from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -36,39 +34,14 @@ import filter_tests as ft  # noqa: E402  (sets up sys.path)
 from backtesting.engine import BacktestEngine, Signal, TradeDirection, TradeStatus  # noqa: E402
 from backtesting.live_parity import PRODUCTION_MIN_CONFIDENCE, live_gated_strategy_func  # noqa: E402
 from profit_expectation import COSTS  # noqa: E402
+from signals.news_calendar import news_releases  # noqa: E402
 from trading.protection import ProtectionRule  # noqa: E402
 
-NY = ZoneInfo('America/New_York')
 LIVE_OVERRIDES = {'XAUUSD': {}, 'EURUSD': {'htf_trend_filter': True}, 'GBPUSD': {'htf_trend_filter': True}}
 RULE = ProtectionRule()
 RISK_PCT = 0.5
 
-FOMC_DAYS = [  # decision (second) day of each scheduled meeting
-    '2023-02-01', '2023-03-22', '2023-05-03', '2023-06-14', '2023-07-26', '2023-09-20', '2023-11-01', '2023-12-13',
-    '2024-01-31', '2024-03-20', '2024-05-01', '2024-06-12', '2024-07-31', '2024-09-18', '2024-11-07', '2024-12-18',
-    '2025-01-29', '2025-03-19', '2025-05-07', '2025-06-18', '2025-07-30', '2025-09-17', '2025-10-29', '2025-12-10',
-    '2026-01-28', '2026-03-18', '2026-04-29', '2026-06-17', '2026-07-29', '2026-09-16', '2026-10-28', '2026-12-09',
-]
-
-
-def _utc(day: date, hour: int, minute: int) -> pd.Timestamp:
-    local = datetime.combine(day, time(hour, minute), tzinfo=NY)
-    return pd.Timestamp(local.astimezone(ZoneInfo('UTC')).replace(tzinfo=None))
-
-
-def news_releases(start: int = 2023, end: int = 2026) -> list:
-    """UTC times of NFP and FOMC releases."""
-    out = []
-    for year in range(start, end + 1):
-        for month in range(1, 13):
-            first = date(year, month, 1)
-            friday = first + timedelta(days=(4 - first.weekday()) % 7)
-            out.append(_utc(friday, 8, 30))
-    out += [_utc(date.fromisoformat(d), 14, 0) for d in FOMC_DAYS]
-    return sorted(out)
-
-
-RELEASES = news_releases()
+RELEASES = list(news_releases())
 RELEASE_DAYS = {r.date() for r in RELEASES}
 RELEASE_CANDLES = {r.floor('1h') for r in RELEASES}  # the 1H candle the release falls in
 

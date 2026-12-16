@@ -270,3 +270,14 @@ class TestForexSymbolEnabling:
         refresh()
 
         assert strategy.rules_enabled == {"order_block_retest": True}
+
+
+def test_pre_run_hook_applies_skip_news_days(tmp_path):
+    worker = make_worker(tmp_path)
+    seed_settings(worker.database_url)  # default: on
+    _strategy, validator, refresh = run_worker_and_capture_hook(worker, tmp_path)
+    refresh()
+    assert validator.skip_news_days is True
+    seed_settings(worker.database_url, skip_news_days=False)
+    refresh()
+    assert validator.skip_news_days is False

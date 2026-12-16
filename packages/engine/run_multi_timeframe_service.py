@@ -292,6 +292,7 @@ class TimeframeWorker:
                     enabled_forex_symbols = repo.get('enabled_forex_symbols', default=[]) or []
                     min_confidence = repo.get('min_confidence', default=None)
                     min_rr_ratio = repo.get('min_rr_ratio', default=None)
+                    skip_news_days = repo.get('skip_news_days', default=True)
 
                 if self.spec.strategy_class is GoldStrategy:
                     if enabled_list is not None:
@@ -309,6 +310,7 @@ class TimeframeWorker:
                     validator.min_confidence = min_confidence
                 if min_rr_ratio is not None:
                     validator.min_rr_ratio = min_rr_ratio
+                validator.skip_news_days = skip_news_days is not False
 
                 effective = [name for name, on in strategy.rules_enabled.items() if on]
                 logger.info(
@@ -767,7 +769,8 @@ class MultiTimeframeService:
             targets = [
                 ParityTarget(symbol=w.symbol, timeframe=w.timeframe, strategy=w.strategy,
                              min_rr=w.validator.min_rr_ratio, min_confidence=w.validator.min_confidence,
-                             expiry_hours=w.expiry_hours, warmup=w.lookback_periods)
+                             expiry_hours=w.expiry_hours, warmup=w.lookback_periods,
+                             skip_news_days=w.validator.skip_news_days)
                 for w in self.workers.values() if w.strategy is not None
             ]
             db_manager = DatabaseManager(self.database_url)
