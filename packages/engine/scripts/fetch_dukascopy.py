@@ -17,6 +17,8 @@ but fast after that, so each worker keeps one IPv4 keep-alive session.
 Usage (from packages/engine):
     venv/bin/python scripts/fetch_dukascopy.py --pairs EURUSD,GBPUSD --start 2023-01-01 --end 2026-12-15
 Writes data/processed/<pair>_15m_dukascopy.csv and <pair>_1h_dukascopy.csv.
+With --hourly, only <pair>_1h_dukascopy.csv, from one file per month
+(BID_candles_hour_1.bi5, offsets from the 1st of the month).
 """
 import argparse
 import lzma
@@ -48,13 +50,26 @@ def url_for(pair: str, day: date) -> str:
     return f'{BASE_URL}/{pair}/{day.year}/{day.month - 1:02d}/{day.day:02d}/BID_candles_min_1.bi5'
 
 
+def hourly_url_for(pair: str, month: date) -> str:
+    """One file of hourly candles per month (far fewer requests than minutes)."""
+    return f'{BASE_URL}/{pair}/{month.year}/{month.month - 1:02d}/BID_candles_hour_1.bi5'
+
+
 def parse_day(raw: bytes, day: date, scale: float) -> pd.DataFrame:
     """One day's minute candles, UTC-naive index."""
+    return _parse(raw, datetime(day.year, day.month, day.day), scale)
+
+
+def parse_month(raw: bytes, month: date, scale: float) -> pd.DataFrame:
+    """One month's hourly candles; offsets count from the 1st, 00:00 UTC."""
+    return _parse(raw, datetime(month.year, month.month, 1), scale)
+
+
+def _parse(raw: bytes, midnight: datetime, scale: float) -> pd.DataFrame:
     columns = ['open', 'high', 'low', 'close', 'volume']
     if not raw:
         return pd.DataFrame(columns=columns, dtype=float)
     data = lzma.decompress(raw)
-    midnight = datetime(day.year, day.month, day.day)
     rows, index = [], []
     for secs, o, c, lo, hi, vol in RECORD.iter_unpack(data):
         index.append(midnight + timedelta(seconds=secs))
@@ -81,14 +96,17 @@ def _session():
 
 
 def fetch_raw(pair: str, day: date) -> bytes:
-    cached = RAW / pair / f'{day.isoformat()}.bi5'
+    return _fetch(url_for(pair, day), RAW / pair / f'{day.isoformat()}.bi5', f'{pair} {day}')
+
+
+def _fetch(url: str, cached: Path, label: str) -> bytes:
     if cached.exists():
         return cached.read_bytes()
     last_error = None
     for attempt in range(RETRIES):
         try:
             time.sleep(0.15)  # stay under the rate limit
-            response = _session().get(url_for(pair, day), timeout=60)
+            response = _session().get(url, timeout=60)
             if response.status_code == 429:  # rate limited: back off, keep the session
                 last_error = "429 Too Many Requests"
                 time.sleep(30 * (attempt + 1))
@@ -105,7 +123,7 @@ def fetch_raw(pair: str, day: date) -> bytes:
             last_error = error
             _local.__dict__.pop('session', None)
             time.sleep(2 * (attempt + 1))
-    raise RuntimeError(f'{pair} {day}: {last_error}')
+    raise RuntimeError(f'{label}: {last_error}')
 
 
 def fetch_pair(pair: str, start: date, end: date) -> pd.DataFrame:
@@ -114,6 +132,20 @@ def fetch_pair(pair: str, start: date, end: date) -> pd.DataFrame:
     with ThreadPoolExecutor(WORKERS) as pool:
         raws = list(pool.map(lambda d: fetch_raw(pair, d), days))
     frames = [parse_day(raw, day, scale) for raw, day in zip(raws, days) if raw]
+    return pd.concat(frames).sort_index()
+
+
+def fetch_pair_hourly(pair: str, start: date, end: date) -> pd.DataFrame:
+    months, m = [], date(start.year, start.month, 1)
+    while m <= end:
+        months.append(m)
+        m = date(m.year + (m.month == 12), m.month % 12 + 1, 1)
+    scale = scale_for(pair)
+    frames = []
+    for month in months:  # one at a time: these are few, and the site rate-limits
+        raw = _fetch(hourly_url_for(pair, month), RAW / pair / f'{month:%Y-%m}_hour.bi5', f'{pair} {month:%Y-%m}')
+        if raw:
+            frames.append(parse_month(raw, month, scale))
     return pd.concat(frames).sort_index()
 
 
@@ -129,10 +161,18 @@ def main():
     parser.add_argument('--pairs', required=True)
     parser.add_argument('--start', required=True)
     parser.add_argument('--end', required=True)
+    parser.add_argument('--hourly', action='store_true',
+                        help='only 1H candles, from monthly files (for screening many pairs)')
     args = parser.parse_args()
     start, end = date.fromisoformat(args.start), date.fromisoformat(args.end)
     for pair in [p.strip().upper() for p in args.pairs.split(',') if p.strip()]:
         t0 = time.time()
+        if args.hourly:
+            hours = fetch_pair_hourly(pair, start, end)
+            save(hours, OUT / f'{pair.lower()}_1h_dukascopy.csv')
+            print(f'{pair}: {len(hours)} hours {hours.index[0]} .. {hours.index[-1]} '
+                  f'({time.time() - t0:.0f}s)', flush=True)
+            continue
         minutes = fetch_pair(pair, start, end)
         low = pair.lower()
         save(resample(minutes, '15min'), OUT / f'{low}_15m_dukascopy.csv')

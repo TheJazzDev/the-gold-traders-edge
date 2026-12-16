@@ -51,3 +51,16 @@ def test_resample_15m_ohlc():
     assert out.iloc[0].open == 0 and out.iloc[0].close == pytest.approx(14.1)
     assert out.iloc[0].high == pytest.approx(14.5) and out.iloc[0].low == pytest.approx(-0.5)
     assert out.iloc[0].volume == 15
+
+
+def test_hourly_url_is_one_file_per_month():
+    from fetch_dukascopy import hourly_url_for
+    assert hourly_url_for('EURGBP', date(2025, 6, 1)).endswith('/EURGBP/2025/05/BID_candles_hour_1.bi5')
+
+
+def test_parse_month_offsets_from_month_start():
+    from fetch_dukascopy import parse_month
+    raw = pack([(0, 85000, 85010, 84990, 85020, 1.0), (3600 * 25, 85100, 85110, 85090, 85120, 1.0)])
+    df = parse_month(raw, date(2025, 6, 1), 1e5)
+    assert list(df.index) == [pd.Timestamp('2025-06-01 00:00'), pd.Timestamp('2025-06-02 01:00')]
+    assert df.iloc[1].high == pytest.approx(0.8512)
