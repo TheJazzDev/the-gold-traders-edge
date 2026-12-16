@@ -7,6 +7,7 @@ from .levels import Candidate
 
 TOUCH, AWAY = 0.1, 1.0        # units
 ENTRY_MINUTES = 5             # from the touch to the confirming candle
+LOOK_BACK, BLOCK = 1440, 60   # minutes searched for the last time price was away
 SWEEP_CANDLES = 3             # a stop hunt closes back inside within this many
 
 
@@ -34,23 +35,36 @@ def _confirmed(market, side, start, limit, opened, close, above) -> int:
 def _level_entries(market: Market, candidate: Candidate, side: int) -> list:
     opened, _, low, close = _mirrored(market, side)
     level = candidate.level * side
-    last_close = np.r_[np.nan, close[:-1]]
     sweep = candidate.kind == 'sweep'
+    near = 0.0 if sweep else TOUCH * market.unit
     with np.errstate(invalid='ignore'):
-        reached = low < level if sweep else low <= level + TOUCH * market.unit
-        touches = np.flatnonzero((market.trend == side) & np.isfinite(market.unit) & (last_close > level) & reached)
-        away = np.cumsum(np.abs(close - level) >= AWAY * market.unit)
+        reached = low < level if sweep else low <= level + near
+        fresh = np.r_[False, low[:-1] > (level + near)[1:]]
+    visits = np.flatnonzero(reached & fresh & (market.trend == side) & np.isfinite(market.unit))
+    visits = visits[_came_from_away(close, low, visits, (level + near)[visits],
+                                    (level + AWAY * market.unit)[visits])]
     limit = SWEEP_CANDLES * candidate.minutes if sweep else ENTRY_MINUTES
-    entries, last = [], None
-    for i in touches:
-        same_level = last is not None and abs(level[i] - level[last]) < AWAY * market.unit[i]
-        if same_level and away[i - 1] <= away[last]:
-            continue  # still the same visit
-        last = i
-        entry = _confirmed(market, side, i, limit, opened, close, level[i])
-        if entry >= 0:
-            entries.append(entry)
-    return entries
+    entries = [_confirmed(market, side, i, limit, opened, close, level[i]) for i in visits]
+    return [entry for entry in entries if entry >= 0]
+
+
+def _came_from_away(close, low, visits, touch_price, away_price) -> np.ndarray:
+    """For each visit, looking back: did price last close at `away_price` or
+    better more recently than it last touched `touch_price`?"""
+    result = np.zeros(len(visits), bool)
+    waiting = np.arange(len(visits))
+    for start in range(1, LOOK_BACK, BLOCK):
+        if len(waiting) == 0:
+            break
+        back = visits[waiting][:, None] - np.arange(start, start + BLOCK)
+        exists, back = back >= 0, np.maximum(back, 0)
+        away = exists & (close[back] >= away_price[waiting][:, None])
+        touched = exists & (low[back] <= touch_price[waiting][:, None])
+        first_away = np.where(away.any(1), away.argmax(1), BLOCK)
+        first_touch = np.where(touched.any(1), touched.argmax(1), BLOCK)
+        result[waiting] = first_away < first_touch
+        waiting = waiting[(first_away == BLOCK) & (first_touch == BLOCK) & exists.all(1)]
+    return result
 
 
 def breakouts(market: Market) -> np.ndarray:

@@ -14,6 +14,7 @@ BAND_LENGTH, BAND_WIDTH = 20, 2.0
 ROUND_STEPS = (10, 50)
 OPENS = {'london open': ('Europe/London', 8 * 60), 'new york open': (NEW_YORK, 8 * 60 + 30)}
 OPEN_MINUTES = 30
+NOT_A_FAKE = 0.3  # units: a shifted round number this close to a real one is dropped
 DAY_STARTS = pd.Timedelta(hours=6)  # 18:00 New York is hour 0 of the next trading day
 
 
@@ -61,7 +62,7 @@ def _legs(bars: Bars):
     return up, down
 
 
-def _candle_levels(market: Market, minutes: int) -> Dict[str, Candidate]:
+def _candle_levels(market: Market, minutes: int, shift) -> Dict[str, Candidate]:
     bars, tag = Bars.build(market, minutes), f'M{minutes}'
 
     def seen(values):
@@ -73,16 +74,16 @@ def _candle_levels(market: Market, minutes: int) -> Dict[str, Candidate]:
     for ratio in FIBS:
         buys = np.where(up_high - up_low >= market.unit, fib_level(up_low, up_high, ratio, 1), np.nan)
         sells = np.where(down_high - down_low >= market.unit, fib_level(down_low, down_high, ratio, -1), np.nan)
-        out[f'fib {ratio * 100:.1f} {tag}'] = _side(market, buys, sells)
+        out[f'fib {ratio * 100:.1f} {tag}'] = _side(market, buys + shift, sells + shift)
     for span in EMAS:
-        line = seen(ema(bars.close, span))
+        line = seen(ema(bars.close, span)) + shift
         out[f'EMA{span} {tag}'] = _side(market, line, line)
     closes = pd.Series(bars.close).rolling(BAND_LENGTH)
     middle, width = closes.mean().to_numpy(), BAND_WIDTH * closes.std(ddof=0).to_numpy()
-    out[f'Bollinger {tag}'] = _side(market, seen(middle - width), seen(middle + width))
+    out[f'Bollinger {tag}'] = _side(market, seen(middle - width) + shift, seen(middle + width) + shift)
     found = {name: Candidate(name, 'level', level, minutes) for name, level in out.items()}
     name = f'stop hunt {tag}'
-    found[name] = Candidate(name, 'sweep', _side(market, down_low, up_high), minutes)
+    found[name] = Candidate(name, 'sweep', _side(market, down_low + shift, up_high + shift), minutes)
     return found
 
 
@@ -112,18 +113,25 @@ def _session(market: Market, start: int, end: int):
     return np.where(hour >= end, high, np.nan), np.where(hour >= end, low, np.nan)
 
 
-def _known_prices(market: Market) -> Dict[str, Candidate]:
+def _known_prices(market: Market, shift) -> Dict[str, Candidate]:
     last = np.r_[np.nan, market.close[:-1]]
-    day_open = _day_open(market)
+    day_open = _day_open(market) + shift
+
+    def nearest(high, low):
+        return _nearest(market, high + shift, low + shift)
+
     out = {
-        'previous day high/low': _nearest(market, *day_range_levels(market)),
-        'Asian high/low': _nearest(market, *_session(market, 0, 7)),
-        'London high/low': _nearest(market, *_session(market, 7, 12)),
+        'previous day high/low': nearest(*day_range_levels(market)),
+        'Asian high/low': nearest(*_session(market, 0, 7)),
+        'London high/low': nearest(*_session(market, 7, 12)),
         'day open': _side(market, day_open, day_open),
     }
     for step in ROUND_STEPS:
-        below = (np.ceil(last / step) - 1) * step
-        out[f'${step} steps'] = _side(market, below, (np.floor(last / step) + 1) * step)
+        below = (np.ceil((last - shift) / step) - 1) * step + shift
+        above = (np.floor((last - shift) / step) + 1) * step + shift
+        off = np.abs(shift - np.round(shift / step) * step)
+        too_close = (np.abs(shift) > 0) & (off < NOT_A_FAKE * market.unit)
+        out[f'${step} steps'] = np.where(too_close, np.nan, _side(market, below, above))
     return {name: Candidate(name, 'level', level) for name, level in out.items()}
 
 
@@ -137,6 +145,9 @@ def _open_windows(market: Market) -> Dict[str, Candidate]:
     return out
 
 
-def build_levels(market: Market) -> Dict[str, Candidate]:
-    return {**_candle_levels(market, 1), **_candle_levels(market, 5),
-            **_known_prices(market), **_open_windows(market)}
+def build_levels(market: Market, shift=0.0) -> Dict[str, Candidate]:
+    """All 22. A non-zero `shift` (dollars, per candle) gives fake versions of
+    the price levels; it goes in before the nearest level is picked, so fakes
+    are as reachable as the real ones. The opens have no fake version."""
+    return {**_candle_levels(market, 1, shift), **_candle_levels(market, 5, shift),
+            **_known_prices(market, shift), **_open_windows(market)}

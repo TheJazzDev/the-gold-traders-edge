@@ -42,6 +42,21 @@ def test_no_second_entry_until_price_has_moved_a_unit_away():
     assert find_entries(m, at_100(m)).tolist() == [3, 9]
 
 
+def test_poking_up_through_a_level_and_slipping_back_is_not_a_pullback():
+    below = (99, 99.2, 98.8, 99)
+    poke = (99, 100.4, 99, 100.3)
+    m = market([FLAT, DIP] + [below] * 6 + [poke, DIP, RECLAIM, FLAT])
+    assert find_entries(m, at_100(m)).tolist() == []
+
+
+def test_a_level_that_only_just_became_the_nearest_is_not_a_pullback():
+    # the $100 step becomes "nearest below" the moment price pokes above it
+    below, poke = (97, 97.2, 96.8, 97), (97, 100.4, 97, 100.3)
+    m = market([below, below, poke, DIP, RECLAIM, FLAT])
+    level = np.array([90, 90, 90, 100, 100, 100.0])
+    assert find_entries(m, Candidate('step', 'level', level)).tolist() == []
+
+
 def test_a_reclaim_after_five_minutes_is_too_late():
     under = (99.95, 99.97, 99.8, 99.9)
     m = market([FLAT, DIP, under, under, under, under, RECLAIM, FLAT])

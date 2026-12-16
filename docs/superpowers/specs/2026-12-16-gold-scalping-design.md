@@ -105,8 +105,8 @@ information a live bot would not have.
 ## What counts as a reaction
 
 - **Touch:** in an uptrend, price comes down to within 0.1 unit of the level
-  (mirror for a downtrend). One touch per level until price has moved 1 unit
-  away.
+  (mirror for a downtrend), having last closed at least 1 unit above it. Price
+  poking up through a level and slipping back is not a pullback.
 - **Entry:** the first M1 candle within 5 minutes of the touch that closes in
   the trend direction and on the trend side of the level. Enter at the next
   M1 open. Buys pay the spread.
@@ -156,6 +156,19 @@ user's occasional $50 spike is caught.
 MT5's recorded candle spread may understate the real one, so it is treated as a
 floor and checked against live HFM quotes. Commission, if the account has one,
 is added once confirmed.
+
+**Amended 2026-12-16, before any result was seen.** Gold's unit was only
+$1.14-$1.62 in 2020-2024, so a $0.50 cost was 31-45% of a unit and nothing
+could pass in those years. Since 2025 Q4 the unit has been $4.30-$7.17 and the
+cost 7.5-12.6%. Only range and spread were read from the sealed years to learn
+this, no trade result. So:
+
+- In 2020-2024, "makes money after mid costs" and "positive years" charge
+  0.13 unit a trade, slightly above the worst of those recent quarters. Results
+  at each year's own dollar cost are shown beside them.
+- The bot, and the final check, trade only when the mid cost is at most 0.15
+  unit. When gold is too quiet to pay the cost, it stays out.
+- The final check still charges real dollar costs.
 
 ## Final check, scored once on 2025-2026
 
