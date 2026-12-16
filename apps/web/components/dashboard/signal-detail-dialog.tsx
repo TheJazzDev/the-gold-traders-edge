@@ -6,7 +6,7 @@ import { Target, Shield, ArrowUpRight, Clock, Hash } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { apiClient } from "@/lib/api/client";
-import { formatPrice, formatR, parseApiDate } from "@/lib/utils";
+import { formatPrice, formatR, isProtectedClose, parseApiDate } from "@/lib/utils";
 import type { SignalDetail } from "@/lib/types";
 import { BrokerFillPanel } from "./broker-fill-panel";
 
@@ -70,7 +70,7 @@ export function SignalDetailDialog({ signalId, onOpenChange }: SignalDetailDialo
               <Badge
                 variant="outline"
                 className={
-                  signal.status === "closed_tp"
+                  signal.status === "closed_tp" || isProtectedClose(signal.status, signal.pnl_pips)
                     ? "bg-green-500/20 text-green-400 border-green-500/40"
                     : signal.status === "closed_sl"
                       ? "bg-red-500/20 text-red-400 border-red-500/40"
@@ -79,7 +79,9 @@ export function SignalDetailDialog({ signalId, onOpenChange }: SignalDetailDialo
                         : "border-white/20 text-white"
                 }
               >
-                {STATUS_LABEL[signal.status] ?? signal.status}
+                {isProtectedClose(signal.status, signal.pnl_pips)
+                  ? "Closed — protected: part banked, rest stopped at entry"
+                  : STATUS_LABEL[signal.status] ?? signal.status}
               </Badge>
             </div>
 

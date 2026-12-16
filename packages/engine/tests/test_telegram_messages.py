@@ -75,3 +75,25 @@ class TestCloseMessage:
     def test_expiry_has_no_pnl_table(self):
         msg = self._close(outcome="expired", exit_price=None, r_multiple=None)
         assert "lot:" not in msg
+
+
+def test_protected_stop_at_entry_reads_as_protected_profit():
+    from signals.subscribers.telegram_messages import format_close_message
+    text = format_close_message(
+        reference_id='ARLB-1216-01', symbol='EURUSD', direction='LONG', strategy_name='ARLB',
+        entry_price=1.1000, exit_price=1.1000, outcome='closed_sl', r_multiple=0.25,
+        stop_loss=1.0980, protected=True,
+    )
+    assert 'STOP LOSS HIT' not in text
+    assert 'PROTECTED' in text
+    assert 'Pips: +5.0 pips' in text   # 0.25R x 20-pip risk, both halves counted
+    assert 'Result: +0.25R' in text
+
+
+def test_unprotected_stop_message_unchanged():
+    from signals.subscribers.telegram_messages import format_close_message
+    text = format_close_message(
+        reference_id='X', symbol='EURUSD', direction='LONG', strategy_name='ARLB',
+        entry_price=1.1000, exit_price=1.0980, outcome='closed_sl', r_multiple=-1.0,
+    )
+    assert 'STOP LOSS HIT' in text and 'Pips: -20.0 pips' in text

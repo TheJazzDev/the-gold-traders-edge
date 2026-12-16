@@ -26,7 +26,7 @@ import { MarketStatus } from "@/components/market/MarketStatus";
 import { SignalDetailDialog } from "@/components/dashboard/signal-detail-dialog";
 import { useSignals } from "@/lib/hooks/useSignals";
 import { apiClient } from "@/lib/api/client";
-import { formatPrice, formatR, formatProfitFactor } from "@/lib/utils";
+import { formatPrice, formatR, formatProfitFactor, isProtectedClose } from "@/lib/utils";
 import type { PerformanceStats, ServiceStatus, SignalStatus } from "@/lib/types";
 
 const STATUS_FILTERS: { value: SignalStatus | "all"; label: string }[] = [
@@ -238,14 +238,14 @@ export default function HomePage() {
                       className={
                         signal.status === "active"
                           ? "bg-green-500/20 text-green-400 border-green-500/40"
-                          : signal.status === "closed_tp"
+                          : signal.status === "closed_tp" || isProtectedClose(signal.status, signal.pnl_pips)
                             ? "bg-green-500/20 text-green-400 border-green-500/40"
                             : signal.status === "closed_sl"
                               ? "bg-red-500/20 text-red-400 border-red-500/40"
                               : "border-white/20 text-white shrink-0"
                       }
                     >
-                      {signal.status}
+                      {isProtectedClose(signal.status, signal.pnl_pips) ? "protected" : signal.status}
                     </Badge>
                   </div>
 

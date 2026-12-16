@@ -176,3 +176,31 @@ class TestGetPerformanceStats:
 
         stats = repo.get_performance_stats(days=30, symbol="XAUUSD", timeframe="1h")
         assert stats['total_signals'] == 1
+
+
+class TestProtectedTradesCountAsWins:
+    """A protected trade stopped at entry is CLOSED_SL but made money (+0.25R)."""
+
+    def test_win_rate_counts_positive_r_stop_as_a_win(self, repo):
+        protected = repo.create(make_signal(status=SignalStatus.PENDING))
+        protected.risk_pips = 100.0
+        repo.update(protected)
+        repo.close_open_signal(protected.id, 2000.0, SignalStatus.CLOSED_SL, datetime(2026, 1, 1, 12, 0),
+                               pnl_r=0.25)
+        loser = repo.create(make_signal(status=SignalStatus.PENDING))
+        loser.risk_pips = 100.0
+        repo.update(loser)
+        repo.close_open_signal(loser.id, 1990.0, SignalStatus.CLOSED_SL, datetime(2026, 1, 1, 12, 0))
+
+        stats = repo.get_performance_stats(days=30)
+
+        assert stats['win_rate'] == 50.0
+        assert stats['wins'] == 1
+
+
+def test_resolved_win_uses_the_sign_of_r():
+    from database.signal_repository import resolved_win
+    assert resolved_win(SignalStatus.CLOSED_SL, pnl_pips=25.0, risk_pips=100.0) is True
+    assert resolved_win(SignalStatus.CLOSED_SL, pnl_pips=-100.0, risk_pips=100.0) is False
+    assert resolved_win(SignalStatus.CLOSED_TP, pnl_pips=None, risk_pips=None) is True
+    assert resolved_win(SignalStatus.CANCELLED, pnl_pips=25.0, risk_pips=100.0) is None

@@ -191,6 +191,8 @@ class TelegramSubscriber:
         exit_price: Optional[float],
         outcome: str,
         r_multiple: Optional[float],
+        stop_loss: Optional[float] = None,
+        protected: bool = False,
     ) -> bool:
         """
         Notify Telegram that a signal resolved (TP hit, SL hit, or expired
@@ -227,6 +229,8 @@ class TelegramSubscriber:
             exit_price=exit_price,
             outcome=outcome,
             r_multiple=r_multiple,
+            stop_loss=stop_loss,
+            protected=protected,
         )
 
         return self.send_custom_message(message)

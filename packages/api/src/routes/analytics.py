@@ -13,6 +13,7 @@ engine_src = Path(__file__).parent.parent.parent.parent / "engine" / "src"
 sys.path.insert(0, str(engine_src))
 
 from database.models import Signal, SignalStatus, SignalDirection
+from database.signal_repository import resolved_win
 from src.database import get_db
 
 router = APIRouter(prefix="/v1/analytics", tags=["analytics"])
@@ -21,14 +22,11 @@ CLOSED_STATUSES = [SignalStatus.CLOSED_TP, SignalStatus.CLOSED_SL, SignalStatus.
 
 
 def _is_win(signal: Signal) -> Optional[bool]:
-    """True/False for a resolved TP/SL signal, None if not resolved (e.g.
-    closed manually) — excluded from win rate, matching
+    """True/False for a resolved TP/SL signal by the sign of its R (a
+    protected trade stopped at entry is CLOSED_SL but a win), None if not
+    resolved (e.g. closed manually) — matching
     SignalRepository.get_performance_stats()."""
-    if signal.status == SignalStatus.CLOSED_TP:
-        return True
-    if signal.status == SignalStatus.CLOSED_SL:
-        return False
-    return None
+    return resolved_win(signal.status, signal.pnl_pips, signal.risk_pips)
 
 
 def _r_multiple(signal: Signal) -> Optional[float]:

@@ -55,3 +55,10 @@ def test_read_rule_defaults_when_session_breaks():
         def query(self, *a, **k):
             raise RuntimeError('db down')
     assert read_protection_rule(Broken()) == ProtectionRule()
+
+
+def test_explicit_off_wins_over_bad_numbers(tmp_path):
+    session = seeded_session(tmp_path)
+    set_value(session, 'trade_protection_enabled', 'false')
+    set_value(session, 'protection_stop_r', '0.9')  # past the trigger: invalid
+    assert read_protection_rule(session).enabled is False

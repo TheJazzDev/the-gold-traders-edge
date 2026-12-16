@@ -36,6 +36,7 @@ def read_protection_rule(session) -> ProtectionRule:
         logger.error("Could not read trade protection settings, using defaults", exc_info=True)
         return DEFAULT_RULE
     if not _valid(rule):
-        logger.error(f"Trade protection settings out of range ({rule}), using defaults")
-        return DEFAULT_RULE
+        logger.error(f"Trade protection settings out of range ({rule}), using the default numbers")
+        # an explicit "off" still wins; bad numbers never switch it back on
+        return DEFAULT_RULE if rule.enabled else ProtectionRule.OFF
     return rule

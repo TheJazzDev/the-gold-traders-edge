@@ -129,6 +129,8 @@ class SignalOutcomeTracker:
                 exit_price=signal.actual_exit,
                 outcome=outcome,
                 r_multiple=r_multiple,
+                stop_loss=signal.stop_loss,
+                protected=getattr(signal, 'protected_at', None) is not None,
             )
         except Exception:
             logger.error("Failed to send close notification", exc_info=True)
@@ -138,7 +140,10 @@ class SignalOutcomeTracker:
             repo = SignalRepository(session)
             rule = self.protection_reader(session)
             for sig in repo.get_open_signals(symbol=self.symbol, timeframe=self.timeframe):
-                if rule.enabled and sig.take_profit and sig.stop_loss != sig.entry_price:
+                # A signal already protected stays on the protected path even if
+                # the rule was switched off since: the broker's stop already moved.
+                protectable = sig.take_profit and sig.stop_loss != sig.entry_price
+                if protectable and (rule.enabled or sig.protected_at is not None):
                     self._check_protected(repo, sig, rule, candle, candle_time)
                 else:
                     self._check_plain(repo, sig, candle, candle_time)
@@ -175,6 +180,8 @@ class SignalOutcomeTracker:
         """Same candle rules as the backtest engine's protected path."""
         if candle_time <= sig.timestamp:
             return
+        if sig.protected_at is not None and candle_time <= sig.protected_at:
+            return  # this candle was already processed (protected on it)
         direction = sig.direction.value
         sign = 1 if direction == "LONG" else -1
         risk = abs(sig.entry_price - sig.stop_loss)

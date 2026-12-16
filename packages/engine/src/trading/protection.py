@@ -56,11 +56,17 @@ def step(rule: ProtectionRule, state: ProtectionState, direction: str, entry: fl
 
     if worst <= state.stop_r:
         return blended_r(state, state.stop_r)
+    if rule.enabled and not state.protected and best >= rule.trigger_r:
+        # Price passes the trigger on its way to the target, so a target hit
+        # on this same candle still banks the first part at the trigger.
+        protect(rule, state)
     if best >= tp_r:
         return blended_r(state, tp_r)
-    if rule.enabled and not state.protected and best >= rule.trigger_r:
-        state.protected = True
-        state.banked_r = rule.close_fraction * rule.trigger_r
-        state.open_fraction = 1.0 - rule.close_fraction
-        state.stop_r = max(state.stop_r, rule.stop_r)
     return None
+
+
+def protect(rule: ProtectionRule, state: ProtectionState) -> None:
+    state.protected = True
+    state.banked_r = rule.close_fraction * rule.trigger_r
+    state.open_fraction = 1.0 - rule.close_fraction
+    state.stop_r = max(state.stop_r, rule.stop_r)

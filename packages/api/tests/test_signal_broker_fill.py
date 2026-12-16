@@ -121,3 +121,11 @@ def test_broker_r_from_profit_and_risk_money():
 def test_broker_r_falls_back_to_prices():
     assert broker_r_multiple('LONG', entry=1.1, stop=1.09, exit_price=1.12,
                              profit=None, risk_money=100.0) == pytest.approx(2.0)
+
+
+def test_analytics_counts_a_protected_stop_as_a_win():
+    from src.routes.analytics import _is_win
+    protected = Signal(status=SignalStatus.CLOSED_SL, pnl_pips=25.0, risk_pips=100.0)
+    real_loss = Signal(status=SignalStatus.CLOSED_SL, pnl_pips=-100.0, risk_pips=100.0)
+    assert _is_win(protected) is True
+    assert _is_win(real_loss) is False

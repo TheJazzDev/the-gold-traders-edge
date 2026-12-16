@@ -40,3 +40,9 @@ export function formatPrice(symbol: string, value: number): string {
   const decimals = symbol.toUpperCase() === 'XAUUSD' ? 2 : 5;
   return value.toFixed(decimals);
 }
+
+/** Trade protection banked part of the trade before the rest was stopped at
+ * entry: status says stop loss, but the trade made money (R > 0). */
+export function isProtectedClose(status: string, gain: number | null | undefined): boolean {
+  return status === 'closed_sl' && gain != null && gain > 0;
+}

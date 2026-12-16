@@ -77,12 +77,20 @@ def format_close_message(
     exit_price: Optional[float],
     outcome: str,
     r_multiple: Optional[float],
+    stop_loss: Optional[float] = None,
+    protected: bool = False,
 ) -> str:
     """Resolution message (TP hit, SL hit, or expired with no resolution).
-    outcome: "closed_tp", "closed_sl", or "expired"."""
+    outcome: "closed_tp", "closed_sl", or "expired". `protected`: trade
+    protection banked part earlier, so pips and P&L come from the blended
+    R (r_multiple x the entry-to-stop distance), not the last exit alone."""
     label = reference_id or "this signal"
 
-    if outcome == "closed_tp":
+    if protected and outcome == "closed_sl":
+        headline = f"🛡️ <b>PROTECTED</b> — {label}: part banked in profit, rest stopped at its moved stop"
+    elif protected and outcome == "closed_tp":
+        headline = f"✅ <b>TAKE PROFIT HIT</b> — {label} (part banked earlier)"
+    elif outcome == "closed_tp":
         headline = f"✅ <b>TAKE PROFIT HIT</b> — {label}"
     elif outcome == "closed_sl":
         headline = f"❌ <b>STOP LOSS HIT</b> — {label}"
@@ -95,6 +103,8 @@ def format_close_message(
         move = exit_price - entry_price
         if direction != "LONG":
             move = -move
+        if protected and r_multiple is not None and stop_loss is not None:
+            move = r_multiple * abs(entry_price - stop_loss)
         exit_line = (
             f"├ Exit: {format_price(symbol, exit_price)}\n"
             f"├ Pips: {price_to_pips(symbol, move):+.1f} pips\n"

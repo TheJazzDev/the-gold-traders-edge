@@ -3,6 +3,7 @@ Database models for trading signals and performance tracking.
 """
 
 from sqlalchemy import Column, Integer, String, Float, DateTime, Enum, Text, create_engine, inspect, text
+from sqlalchemy import inspect as sa_inspect  # the real one, for the re-check after a failed ALTER
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.sql import func
 from datetime import datetime
@@ -176,15 +177,24 @@ def ensure_signal_reference_id_column(engine):
 
 def ensure_signal_protected_column(engine):
     """Same check-and-alter as ensure_signal_reference_id_column, for protected_at."""
-    inspector = inspect(engine)
-    if 'signals' not in inspector.get_table_names():
-        return
-    columns = {c['name'] for c in inspector.get_columns('signals')}
-    if 'protected_at' in columns:
-        return
-    with engine.begin() as conn:
-        conn.execute(text('ALTER TABLE signals ADD COLUMN protected_at TIMESTAMP'))
+    add_column_if_missing(engine, 'signals', 'protected_at', 'TIMESTAMP')
 
+
+def add_column_if_missing(engine, table: str, column: str, sql_type: str) -> None:
+    """Idempotent ALTER TABLE ADD COLUMN. The API and the worker start
+    together and both run this; if the other one adds the column between
+    our check and our ALTER, that is success, not an error."""
+    inspector = inspect(engine)
+    if table not in inspector.get_table_names():
+        return
+    if column in {c['name'] for c in inspector.get_columns(table)}:
+        return
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(f'ALTER TABLE {table} ADD COLUMN {column} {sql_type}'))
+    except Exception:
+        if column not in {c['name'] for c in sa_inspect(engine).get_columns(table)}:
+            raise
 
 if __name__ == "__main__":
     # Test database creation

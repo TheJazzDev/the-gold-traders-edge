@@ -84,3 +84,12 @@ def test_protected_trade_ignores_trigger_again():
     long_candle(state, RULE, 0.6, 0.1)
     long_candle(state, RULE, 0.8, 0.1)
     assert state.banked_r == pytest.approx(0.25)
+
+
+def test_tp_on_the_trigger_candle_banks_half_first():
+    # price crosses +0.5R on its way to TP, so the EA always banks half first
+    assert long_candle(ProtectionState(), RULE, 2.5, 0.1) == pytest.approx(0.25 + 0.5 * 2.0)
+
+
+def test_tp_on_first_candle_with_rule_off_is_full_tp():
+    assert long_candle(ProtectionState(), ProtectionRule.OFF, 2.5, 0.1) == pytest.approx(2.0)

@@ -55,3 +55,24 @@ def test_is_a_no_op_when_the_column_already_exists(tmp_path):
 def test_is_a_no_op_when_the_table_does_not_exist_yet(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'empty.db'}")
     ensure_signal_reference_id_column(engine)  # must not raise
+
+
+def test_column_added_by_another_process_meanwhile_is_not_an_error(monkeypatch):
+    """API and worker start together; the loser of the race must not crash."""
+    import database.models as models
+    engine = create_engine('sqlite://')
+    Base.metadata.create_all(engine)  # protected_at already there
+    real_inspect = models.inspect
+
+    class Stale:
+        def __init__(self, bind):
+            self.real = real_inspect(bind)
+
+        def get_table_names(self):
+            return self.real.get_table_names()
+
+        def get_columns(self, table):  # what it looked like a moment before the other process added it
+            return [c for c in self.real.get_columns(table) if c['name'] != 'protected_at']
+
+    monkeypatch.setattr(models, 'inspect', Stale)
+    models.ensure_signal_protected_column(engine)  # must not raise

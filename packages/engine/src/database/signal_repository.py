@@ -12,6 +12,18 @@ from instruments import price_to_pips
 from .models import Signal, SignalStatus, SignalDirection
 
 
+
+def resolved_win(status, pnl_pips: Optional[float], risk_pips: Optional[float]) -> Optional[bool]:
+    """Win/loss of a TP/SL-closed signal by the sign of its R, not its status:
+    with trade protection a stop at entry after banking half is CLOSED_SL at
+    +0.25R. Falls back to the status when R is unknown; None if unresolved."""
+    if status not in (SignalStatus.CLOSED_TP, SignalStatus.CLOSED_SL):
+        return None
+    if risk_pips and pnl_pips is not None:
+        return pnl_pips > 0
+    return status == SignalStatus.CLOSED_TP
+
+
 class SignalRepository:
     """Repository for managing signals in the database."""
 
@@ -313,7 +325,8 @@ class SignalRepository:
         closed_manual = [s for s in all_signals if s.status == SignalStatus.CLOSED_MANUAL]
 
         resolved = tp_hits + sl_hits
-        win_rate = (len(tp_hits) / len(resolved) * 100) if resolved else 0.0
+        wins = [s for s in resolved if resolved_win(s.status, s.pnl_pips, s.risk_pips)]
+        win_rate = (len(wins) / len(resolved) * 100) if resolved else 0.0
 
         r_multiples = [
             s.pnl_pips / s.risk_pips
@@ -344,6 +357,7 @@ class SignalRepository:
             'expired': len(expired),
             'still_open': len(still_open),
             'closed_manual': len(closed_manual),
+            'wins': len(wins),
             'win_rate': win_rate,
             'avg_r_multiple': avg_r,
             'net_r_multiple': net_r,

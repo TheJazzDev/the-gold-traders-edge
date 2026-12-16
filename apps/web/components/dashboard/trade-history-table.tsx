@@ -2,7 +2,7 @@
 
 import type { Trade } from "@/lib/types";
 import { ArrowUpRight, ArrowDownRight } from "lucide-react";
-import { formatPrice, formatR } from "@/lib/utils";
+import { formatPrice, formatR, isProtectedClose } from "@/lib/utils";
 
 interface TradeHistoryTableProps {
   data: Trade[];
@@ -35,7 +35,14 @@ function DirectionBadge({ direction }: { direction: Trade["direction"] }) {
   );
 }
 
-function StatusBadge({ status }: { status: Trade["status"] }) {
+function StatusBadge({ status, r }: { status: Trade["status"]; r: number | null }) {
+  if (isProtectedClose(status, r)) {
+    return (
+      <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-bold border bg-green-500/20 text-green-400 border-green-500/30">
+        protected
+      </span>
+    );
+  }
   const tone =
     status === "closed_tp"
       ? "bg-green-500/20 text-green-400 border-green-500/30"
@@ -76,7 +83,7 @@ export function TradeHistoryTable({ data, loading }: TradeHistoryTableProps) {
               <span>{formatDate(trade.exit_time)}</span>
             </div>
             <div className="flex items-center justify-between mt-2">
-              <StatusBadge status={trade.status} />
+              <StatusBadge status={trade.status} r={trade.r_multiple} />
               <span className={`font-bold text-sm ${trade.r_multiple >= 0 ? "text-green-400" : "text-red-400"}`}>
                 {formatR(trade.r_multiple)}
               </span>
@@ -117,7 +124,7 @@ export function TradeHistoryTable({ data, loading }: TradeHistoryTableProps) {
                   {formatDate(trade.exit_time)}
                 </td>
                 <td className="py-3 px-3">
-                  <StatusBadge status={trade.status} />
+                  <StatusBadge status={trade.status} r={trade.r_multiple} />
                 </td>
                 <td className="py-3 px-3 text-right text-white/80">
                   {trade.risk_reward ? `1:${trade.risk_reward.toFixed(2)}` : "-"}

@@ -140,6 +140,7 @@ from sqlalchemy.orm import sessionmaker
 from database.models import Base, Signal, SignalDirection, SignalStatus
 from database.signal_repository import SignalRepository
 from signals.outcome_tracker import SignalOutcomeTracker
+from trading.protection import ProtectionRule
 
 
 @pytest.fixture
@@ -326,6 +327,7 @@ class TestCloseNotifications:
         tracker = SignalOutcomeTracker(
             database_url=db_url, symbol="XAUUSD", timeframe="1h", expiry_hours=48,
             telegram_subscriber=telegram,
+            protection_reader=lambda session: ProtectionRule.OFF,  # plain-rule R
         )
         candle = pd.Series({'open': 2020.0, 'high': 2035.0, 'low': 2015.0, 'close': 2032.0})
         tracker.check_candle(candle, candle_time=datetime(2026, 1, 1, 11, 0))
@@ -461,3 +463,43 @@ class TestTrackerProtection:
         tracker.check_candle(pd.Series({'high': 2006.0, 'low': 2001.0}), candle_time=datetime(2026, 1, 1, 11, 0))
         tracker.check_candle(pd.Series({'high': 2003.0, 'low': 1999.0}), candle_time=datetime(2026, 1, 1, 12, 0))
         assert telegram.send_close_notification.call_args.kwargs['r_multiple'] == pytest.approx(0.25)
+
+
+class TestTrackerProtectionSwitchedOff:
+    def test_already_protected_signal_keeps_its_protection_when_rule_is_switched_off(self, db_url, session_for):
+        signal = make_signal(session_for, SignalDirection.LONG, entry=2000.0, sl=1990.0, tp=2020.0,
+                             timestamp=datetime(2026, 1, 1, 10, 0))
+        on = SignalOutcomeTracker(database_url=db_url, symbol="XAUUSD", timeframe="1h", expiry_hours=None,
+                                  protection_reader=lambda session: ProtectionRule())
+        on.check_candle(pd.Series({'high': 2006.0, 'low': 2001.0}), candle_time=datetime(2026, 1, 1, 11, 0))
+        off = SignalOutcomeTracker(database_url=db_url, symbol="XAUUSD", timeframe="1h", expiry_hours=None,
+                                   protection_reader=lambda session: ProtectionRule.OFF)
+        off.check_candle(pd.Series({'high': 2003.0, 'low': 1999.0}), candle_time=datetime(2026, 1, 1, 12, 0))
+        session_for.expire_all()
+        done = SignalRepository(session_for).get_by_id(signal.id)
+        assert done.status == SignalStatus.CLOSED_SL
+        assert done.pnl_pips / done.risk_pips == pytest.approx(0.25)  # the broker's stop is at entry
+
+    def test_same_candle_seen_twice_does_not_use_the_moved_stop(self, db_url, session_for):
+        signal = make_signal(session_for, SignalDirection.LONG, entry=2000.0, sl=1990.0, tp=2020.0,
+                             timestamp=datetime(2026, 1, 1, 10, 0))
+        tracker = SignalOutcomeTracker(database_url=db_url, symbol="XAUUSD", timeframe="1h", expiry_hours=None,
+                                       protection_reader=lambda session: ProtectionRule())
+        trigger = pd.Series({'high': 2006.0, 'low': 1999.0})  # crosses +0.5R and dips below entry
+        tracker.check_candle(trigger, candle_time=datetime(2026, 1, 1, 11, 0))
+        tracker.check_candle(trigger, candle_time=datetime(2026, 1, 1, 11, 0))  # retried after an error
+        session_for.expire_all()
+        assert SignalRepository(session_for).get_by_id(signal.id).status == SignalStatus.PENDING
+
+
+def test_close_message_marks_a_protected_trade(db_url, session_for):
+    from unittest.mock import MagicMock
+    make_signal(session_for, SignalDirection.LONG, entry=2000.0, sl=1990.0, tp=2020.0,
+                timestamp=datetime(2026, 1, 1, 10, 0))
+    telegram = MagicMock()
+    tracker = SignalOutcomeTracker(database_url=db_url, symbol="XAUUSD", timeframe="1h", expiry_hours=None,
+                                   telegram_subscriber=telegram, protection_reader=lambda session: ProtectionRule())
+    tracker.check_candle(pd.Series({'high': 2006.0, 'low': 2001.0}), candle_time=datetime(2026, 1, 1, 11, 0))
+    tracker.check_candle(pd.Series({'high': 2003.0, 'low': 1999.0}), candle_time=datetime(2026, 1, 1, 12, 0))
+    kwargs = telegram.send_close_notification.call_args.kwargs
+    assert kwargs['protected'] is True and kwargs['stop_loss'] == 1990.0

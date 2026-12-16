@@ -6,9 +6,11 @@ are the paper record, closed from Yahoo candles by the outcome tracker. The
 demo run exists to compare that record with real fills, so the two must not
 overwrite each other.
 """
-from sqlalchemy import BigInteger, Column, DateTime, Float, Integer, String, inspect, text
+import weakref
 
-from database.models import Base
+from sqlalchemy import BigInteger, Column, DateTime, Float, Integer, String, inspect
+
+from database.models import Base, add_column_if_missing
 
 
 class BrokerFill(Base):
@@ -44,19 +46,23 @@ _ADDED_COLUMNS = {
 }
 
 
+_ready_engines = weakref.WeakSet()  # id() could be reused by a later engine
+
+
 def ensure_broker_fills_table(engine) -> None:
     """Nothing runs migrations in the deploy path (see models.py), so the
-    table is created on demand."""
+    table is created on demand. Checked once per engine per process: the EA
+    endpoints call this on every poll."""
+    if engine in _ready_engines:
+        return
     BrokerFill.__table__.create(bind=engine, checkfirst=True)
     ensure_broker_fill_columns(engine)
+    _ready_engines.add(engine)
 
 
 def ensure_broker_fill_columns(engine) -> None:
     """Columns added after the table first shipped (create() skips an existing table)."""
     existing = {c['name'] for c in inspect(engine).get_columns('broker_fills')}
-    missing = [name for name in _ADDED_COLUMNS if name not in existing]
-    if not missing:
-        return
-    with engine.begin() as conn:
-        for name in missing:
-            conn.execute(text(f'ALTER TABLE broker_fills ADD COLUMN {name} {_ADDED_COLUMNS[name]}'))
+    for name, sql_type in _ADDED_COLUMNS.items():
+        if name not in existing:
+            add_column_if_missing(engine, 'broker_fills', name, sql_type)
