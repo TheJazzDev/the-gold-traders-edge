@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from database.broker_fill import BrokerFill
 from database.models import Signal, SignalStatus
 from database.settings_repository import SettingsRepository
+from trading.protection import ProtectionRule
 from trading.trading_switch import TradingMode, resolve_trading_mode
 
 DEFAULT_ORDER_SYMBOLS = ("XAUUSD", "EURUSD", "GBPUSD")  # USDJPY is signals only
@@ -105,10 +106,16 @@ def pending_orders(session: Session, mode: TradingMode, now: datetime) -> List[E
     ]
 
 
-def format_poll_response(mode: TradingMode, risk: Optional[float], orders: List[EaOrder]) -> str:
+def format_poll_response(mode: TradingMode, risk: Optional[float], orders: List[EaOrder],
+                         protection: Optional[ProtectionRule] = None) -> str:
     """Plain lines, because MQL5 has no JSON parser. Prices keep full
-    precision; the EA rounds to the broker's digits."""
+    precision; the EA rounds to the broker's digits. PROTECT carries the
+    trade protection rule for open positions, whatever the mode: on|fraction|trigger R|stop R.
+    Older EAs skip lines they don't know."""
     lines = [f"MODE|{mode.value}", f"RISK|{risk if risk is not None else 0}"]
+    if protection is not None:
+        lines.append(f"PROTECT|{1 if protection.enabled else 0}|{protection.close_fraction!r}|"
+                     f"{protection.trigger_r!r}|{protection.stop_r!r}")
     if risk is not None:
         lines += [
             f"ORDER|{o.signal_id}|{o.symbol}|{o.direction}|{o.entry_price!r}|"
@@ -120,7 +127,7 @@ def format_poll_response(mode: TradingMode, risk: Optional[float], orders: List[
 
 def record_fill(session: Session, signal_id: int, ticket: int, lots: float, entry_price: float,
                 stop_loss: float, take_profit: float, broker_symbol: str,
-                account: Optional[str], now: datetime) -> bool:
+                account: Optional[str], now: datetime, risk_money: Optional[float] = None) -> bool:
     """False when the signal doesn't exist. Safe to call twice: the EA
     repeats a report until it gets an answer."""
     signal = session.query(Signal).filter(Signal.id == signal_id).first()
@@ -132,7 +139,7 @@ def record_fill(session: Session, signal_id: int, ticket: int, lots: float, entr
     session.add(BrokerFill(
         signal_id=signal_id, ticket=ticket, account=account, broker_symbol=broker_symbol,
         lots=lots, entry_price=entry_price, stop_loss=stop_loss, take_profit=take_profit,
-        opened_at=now,
+        opened_at=now, risk_money=risk_money,
     ))
     signal.actual_entry = entry_price
     signal.executed_at = now
@@ -167,5 +174,22 @@ def record_close(session: Session, signal_id: int, exit_price: float, profit: fl
         fill.profit = profit
         fill.close_reason = close_reason[:20]
         fill.closed_at = now
+        session.commit()
+    return True
+
+
+def record_protect(session: Session, signal_id: int, lots_closed: float, price: float,
+                   new_stop: float, now: datetime) -> bool:
+    """The EA banked part of the position and moved the stop. False when
+    there is no fill for the signal. Only the first report counts: the EA
+    repeats a report until it gets an answer."""
+    fill = session.query(BrokerFill).filter(BrokerFill.signal_id == signal_id).first()
+    if fill is None:
+        return False
+    if fill.protected_at is None:
+        fill.partial_lots = lots_closed
+        fill.partial_price = price
+        fill.protected_stop = new_stop
+        fill.protected_at = now
         session.commit()
     return True

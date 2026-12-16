@@ -19,6 +19,7 @@ sys.path.insert(0, str(engine_src))
 
 from database.broker_fill import BrokerFill, ensure_broker_fills_table
 from trading import ea_orders
+from trading.protection_settings import read_protection_rule
 
 from src.database import get_db
 from src.ea_auth import require_ea_key
@@ -70,6 +71,13 @@ class FillReport(BaseModel):
     take_profit: float = Field(gt=0)
     broker_symbol: str = Field(min_length=1, max_length=30)
     account: Optional[str] = Field(default=None, max_length=40)
+    risk_money: Optional[float] = Field(default=None, gt=0)
+
+
+class ProtectReport(BaseModel):
+    lots_closed: float = Field(ge=0)  # 0 when the volume was too small to split
+    price: float = Field(gt=0)
+    new_stop: float = Field(gt=0)
 
 
 class RejectReport(BaseModel):
@@ -102,7 +110,8 @@ def poll(body: PollRequest, db: Session = Depends(get_db)) -> str:
     mode = ea_orders.read_trading_mode(db)
     orders = [order for order in ea_orders.pending_orders(db, mode, now)
               if _offered_to(order.signal_id, body.terminal or "")]
-    return ea_orders.format_poll_response(mode, ea_orders.risk_per_trade(), orders)
+    return ea_orders.format_poll_response(mode, ea_orders.risk_per_trade(), orders,
+                                          read_protection_rule(db))
 
 
 @router.post("/orders/{signal_id}/fill")
@@ -120,6 +129,12 @@ def report_reject(signal_id: int, body: RejectReport, db: Session = Depends(get_
 def report_close(signal_id: int, body: CloseReport, db: Session = Depends(get_db)) -> dict:
     _ready(db)
     return _known(ea_orders.record_close(db, signal_id, now=datetime.utcnow(), **body.model_dump()))
+
+
+@router.post("/orders/{signal_id}/protect")
+def report_protect(signal_id: int, body: ProtectReport, db: Session = Depends(get_db)) -> dict:
+    _ready(db)
+    return _known(ea_orders.record_protect(db, signal_id, now=datetime.utcnow(), **body.model_dump()))
 
 
 @router.get("/status")
@@ -140,6 +155,7 @@ def status(db: Session = Depends(get_db)) -> dict:
                 "take_profit": f.take_profit, "opened_at": f.opened_at,
                 "exit_price": f.exit_price, "profit": f.profit,
                 "close_reason": f.close_reason, "closed_at": f.closed_at,
+                "partial_lots": f.partial_lots, "protected_at": f.protected_at,
             }
             for f in fills
         ],

@@ -15,9 +15,13 @@ from src.models.signal import BrokerFillResponse
 
 
 def broker_r_multiple(direction: str, entry: float, stop: float,
-                      exit_price: Optional[float]) -> Optional[float]:
-    """Result in units of the risk actually taken, from the broker's own
-    prices. Costs (swap, commission) are in `profit`, not here."""
+                      exit_price: Optional[float], profit: Optional[float] = None,
+                      risk_money: Optional[float] = None) -> Optional[float]:
+    """Result in units of the risk actually taken. With the money at risk
+    known it is profit / risk_money, which counts both halves of a protected
+    trade (and costs); otherwise it comes from the broker's prices."""
+    if exit_price is not None and profit is not None and risk_money:
+        return profit / risk_money
     risk = abs(entry - stop)
     if exit_price is None or risk == 0:
         return None
@@ -48,5 +52,8 @@ def to_broker_response(fill: Optional[BrokerFill], direction: str) -> Optional[B
         profit=fill.profit,
         close_reason=fill.close_reason,
         closed_at=fill.closed_at,
-        r_multiple=broker_r_multiple(direction, fill.entry_price, fill.stop_loss, fill.exit_price),
+        r_multiple=broker_r_multiple(direction, fill.entry_price, fill.stop_loss, fill.exit_price,
+                                     profit=fill.profit, risk_money=fill.risk_money),
+        partial_lots=fill.partial_lots,
+        protected_at=fill.protected_at,
     )

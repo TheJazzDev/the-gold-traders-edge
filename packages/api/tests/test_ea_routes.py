@@ -84,18 +84,18 @@ def test_default_settings_give_no_orders(client, db):
 
     response = client.post('/v1/ea/poll', json={}, headers=KEY)
 
-    assert response.text == 'MODE|off\nRISK|0.0025\n'
+    assert response.text == 'MODE|off\nRISK|0.0025\nPROTECT|1|0.5|0.5|0.0\n'
 
 
 def test_an_order_is_given_until_it_is_reported_filled(client, db):
     _go_live(db)
     signal_id = _signal(db)
-    expected = f'MODE|live\nRISK|0.0025\nORDER|{signal_id}|XAUUSD|LONG|4012.5|3969.5|4098.5|\n'
+    expected = f'MODE|live\nRISK|0.0025\nPROTECT|1|0.5|0.5|0.0\nORDER|{signal_id}|XAUUSD|LONG|4012.5|3969.5|4098.5|\n'
 
     assert client.post('/v1/ea/poll', json={'balance': 10000}, headers=KEY).text == expected
     assert client.post(f'/v1/ea/orders/{signal_id}/fill', json=FILL, headers=KEY).json() == {'ok': True}
 
-    assert client.post('/v1/ea/poll', json={}, headers=KEY).text == 'MODE|live\nRISK|0.0025\n'
+    assert client.post('/v1/ea/poll', json={}, headers=KEY).text == 'MODE|live\nRISK|0.0025\nPROTECT|1|0.5|0.5|0.0\n'
 
 
 def test_only_the_first_terminal_to_ask_is_given_an_order(client, db):
@@ -107,7 +107,7 @@ def test_only_the_first_terminal_to_ask_is_given_an_order(client, db):
     laptop_again = client.post('/v1/ea/poll', json={}, headers=KEY).text
 
     assert f'ORDER|{signal_id}|' in laptop and f'ORDER|{signal_id}|' in laptop_again
-    assert server == 'MODE|live\nRISK|0.0025\n'
+    assert server == 'MODE|live\nRISK|0.0025\nPROTECT|1|0.5|0.5|0.0\n'
 
 
 def test_a_rejected_order_is_not_given_again(client, db):
@@ -144,3 +144,26 @@ def test_a_malformed_fill_is_refused(client, db):
     bad = {**FILL, 'lots': 0}
 
     assert client.post(f'/v1/ea/orders/{signal_id}/fill', json=bad, headers=KEY).status_code == 422
+
+
+def test_poll_sends_the_protection_rule(client, db):
+    _go_live(db)
+    text = client.post('/v1/ea/poll', json={}, headers=KEY).text
+    assert "PROTECT|1|0.5|0.5|0.0\n" in text
+
+
+def test_protect_report_is_recorded(client, db):
+    _go_live(db)
+    signal_id = _signal(db)
+    client.post(f'/v1/ea/orders/{signal_id}/fill', json={**FILL, 'risk_money': 21.5}, headers=KEY)
+    ok = client.post(f'/v1/ea/orders/{signal_id}/protect',
+                     json={'lots_closed': 0.02, 'price': 4031.6, 'new_stop': 4010.1}, headers=KEY)
+    assert ok.status_code == 200
+    from database.broker_fill import BrokerFill
+    fill = db.query(BrokerFill).filter_by(signal_id=signal_id).one()
+    assert (fill.partial_lots, fill.risk_money) == (0.02, 21.5)
+
+
+def test_protect_route_unknown_signal_404(client):
+    body = {'lots_closed': 0.02, 'price': 1.0, 'new_stop': 1.0}
+    assert client.post('/v1/ea/orders/9999/protect', json=body, headers=KEY).status_code == 404

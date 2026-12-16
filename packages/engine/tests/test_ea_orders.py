@@ -192,3 +192,52 @@ def test_trading_mode_defaults_to_off_and_follows_the_settings(session):
     repo.set('dry_run_mode', False)
 
     assert ea_orders.read_trading_mode(session) is TradingMode.LIVE
+
+
+def test_poll_response_has_protect_line(session):
+    from trading.protection import ProtectionRule
+    text = ea_orders.format_poll_response(TradingMode.LIVE, 0.0025, [], ProtectionRule())
+    assert text == "MODE|live\nRISK|0.0025\nPROTECT|1|0.5|0.5|0.0\n"
+
+
+def test_protect_line_off(session):
+    from trading.protection import ProtectionRule
+    text = ea_orders.format_poll_response(TradingMode.OFF, None, [], ProtectionRule.OFF)
+    assert "PROTECT|0|" in text
+
+
+def test_record_protect_idempotent(session):
+    row = _signal(session)
+    _fill(session, row.id)
+    assert ea_orders.record_protect(session, row.id, lots_closed=0.02, price=4031.6, new_stop=4010.1, now=NOW)
+    later = NOW + timedelta(minutes=5)
+    assert ea_orders.record_protect(session, row.id, lots_closed=0.03, price=4040.0, new_stop=4011.0, now=later)
+    fill = session.query(BrokerFill).filter_by(signal_id=row.id).one()
+    assert (fill.partial_lots, fill.partial_price, fill.protected_stop, fill.protected_at) == \
+        (0.02, 4031.6, 4010.1, NOW)
+
+
+def test_record_protect_unknown_signal(session):
+    assert ea_orders.record_protect(session, 9999, lots_closed=0.02, price=1.0, new_stop=1.0, now=NOW) is False
+
+
+def test_fill_keeps_risk_money(session):
+    row = _signal(session)
+    ea_orders.record_fill(session, row.id, ticket=1, lots=0.05, entry_price=4010.1, stop_loss=3967.1,
+                          take_profit=4096.1, broker_symbol='XAUUSD', account='1', now=NOW, risk_money=21.5)
+    assert session.query(BrokerFill).filter_by(signal_id=row.id).one().risk_money == 21.5
+
+
+def test_old_broker_fills_table_gets_the_new_columns():
+    from sqlalchemy import create_engine, inspect, text
+    engine = create_engine('sqlite://')
+    with engine.begin() as conn:  # the table as first shipped (de45278)
+        conn.execute(text('CREATE TABLE broker_fills (id INTEGER PRIMARY KEY, signal_id INTEGER NOT NULL, '
+                          'ticket BIGINT NOT NULL, account VARCHAR(40), broker_symbol VARCHAR(30) NOT NULL, '
+                          'lots FLOAT NOT NULL, entry_price FLOAT NOT NULL, stop_loss FLOAT NOT NULL, '
+                          'take_profit FLOAT NOT NULL, opened_at DATETIME NOT NULL, exit_price FLOAT, '
+                          'profit FLOAT, close_reason VARCHAR(20), closed_at DATETIME)'))
+    ensure_broker_fills_table(engine)
+    ensure_broker_fills_table(engine)  # twice: must not try to add them again
+    columns = {c['name'] for c in inspect(engine).get_columns('broker_fills')}
+    assert {'risk_money', 'partial_lots', 'partial_price', 'protected_stop', 'protected_at'} <= columns

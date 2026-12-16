@@ -110,3 +110,14 @@ def test_broker_r_for_a_short_win():
 
 def test_broker_r_is_unknown_without_a_stop_distance():
     assert broker_r_multiple('LONG', entry=1.1, stop=1.1, exit_price=1.2) is None
+
+
+def test_broker_r_from_profit_and_risk_money():
+    # half banked at +0.5R, rest closed at entry: the exit price alone says 0R
+    assert broker_r_multiple('LONG', entry=1.1, stop=1.09, exit_price=1.1,
+                             profit=25.0, risk_money=100.0) == pytest.approx(0.25)
+
+
+def test_broker_r_falls_back_to_prices():
+    assert broker_r_multiple('LONG', entry=1.1, stop=1.09, exit_price=1.12,
+                             profit=None, risk_money=100.0) == pytest.approx(2.0)

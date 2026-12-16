@@ -19,6 +19,8 @@ class BrokerFillResponse(BaseModel):
     close_reason: Optional[str] = None  # sl, tp, manual, other
     closed_at: Optional[datetime] = None
     r_multiple: Optional[float] = None  # from the broker's entry, stop and exit
+    partial_lots: Optional[float] = None    # trade protection closed this much early
+    protected_at: Optional[datetime] = None
 
 
 class SignalResponse(BaseModel):
