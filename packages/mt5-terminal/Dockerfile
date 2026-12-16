@@ -27,11 +27,12 @@ RUN dpkg --add-architecture i386 \
     && apt-get install -y --install-recommends winehq-stable \
     && rm -rf /var/lib/apt/lists/*
 
-# Railway passes service variables to the build as ARGs. The token is
-# read-only and scoped to the one private vendor repository.
+# Railway passes service variables to the build as ARGs; an ARG is already
+# in the RUN step's environment. Never write it into the RUN line itself:
+# the build log prints that line with the value filled in.
 ARG MT5_VENDOR_TOKEN
 COPY packages/mt5-terminal/fetch-mt5.sh /gte/fetch-mt5.sh
-RUN MT5_VENDOR_TOKEN="$MT5_VENDOR_TOKEN" sh /gte/fetch-mt5.sh
+RUN sh /gte/fetch-mt5.sh
 COPY packages/mt5-terminal/install-mt5.sh /gte/install-mt5.sh
 RUN sh /gte/install-mt5.sh
 
