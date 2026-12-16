@@ -200,6 +200,7 @@ class SignalRepository:
         status: SignalStatus,
         closed_at: datetime,
         note_suffix: str = "",
+        pnl_r: Optional[float] = None,
     ) -> Optional[Signal]:
         """
         Close a signal that was never executed via MT5 (no actual_entry set),
@@ -230,10 +231,21 @@ class SignalRepository:
             if signal.direction != SignalDirection.LONG:
                 move = -move
             signal.pnl_pips = price_to_pips(signal.symbol, move)
+        if pnl_r is not None and signal.risk_pips:
+            # blended result of a protected trade (part banked earlier)
+            signal.pnl_pips = pnl_r * signal.risk_pips
 
         if note_suffix:
             signal.notes = (signal.notes or "") + note_suffix
 
+        return self.update(signal)
+
+    def mark_protected(self, signal_id: int, at: datetime) -> Optional[Signal]:
+        """Record that trade protection banked part of this open signal."""
+        signal = self.get_by_id(signal_id)
+        if not signal or signal.protected_at is not None:
+            return signal
+        signal.protected_at = at
         return self.update(signal)
 
     def mark_as_executed(

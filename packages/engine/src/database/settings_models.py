@@ -130,6 +130,58 @@ DEFAULT_SETTINGS = [
         'requires_restart': True,
     },
 
+    # Trade protection (trading/protection.py): once a trade reaches
+    # +trigger R, close `fraction` of it and move the rest's stop to
+    # stop R. Read on every EA poll and every paper-tracker candle.
+    {
+        'key': 'trade_protection_enabled',
+        'category': SettingCategory.TRADING,
+        'value': 'true',
+        'value_type': 'bool',
+        'default_value': 'true',
+        'description': 'Protect trades in profit: close part at the trigger and move the stop on the rest',
+        'editable': True,
+        'requires_restart': False,
+    },
+    {
+        'key': 'protection_close_fraction',
+        'category': SettingCategory.TRADING,
+        'value': '0.5',
+        'value_type': 'float',
+        'default_value': '0.5',
+        'description': 'Share of the position closed when the trigger is reached (0.5 = half)',
+        'min_value': 0.1,
+        'max_value': 0.9,
+        'editable': True,
+        'requires_restart': False,
+    },
+    {
+        'key': 'protection_trigger_r',
+        'category': SettingCategory.TRADING,
+        'value': '0.5',
+        'value_type': 'float',
+        'default_value': '0.5',
+        'description': 'Profit, in R (multiples of the risk), at which part is closed and the stop moves',
+        'unit': 'R',
+        'min_value': 0.1,
+        'max_value': 3.0,
+        'editable': True,
+        'requires_restart': False,
+    },
+    {
+        'key': 'protection_stop_r',
+        'category': SettingCategory.TRADING,
+        'value': '0.0',
+        'value_type': 'float',
+        'default_value': '0.0',
+        'description': 'Where the stop on the rest moves, in R from entry (0 = breakeven)',
+        'unit': 'R',
+        'min_value': -1.0,
+        'max_value': 2.0,
+        'editable': True,
+        'requires_restart': False,
+    },
+
     # ==================== RISK MANAGEMENT ====================
     {
         'key': 'max_risk_per_trade',

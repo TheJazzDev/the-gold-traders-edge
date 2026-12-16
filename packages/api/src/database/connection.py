@@ -47,7 +47,10 @@ def get_db() -> Session:
 
 
 def init_db():
-    """Initialize database connection"""
+    """Initialize database connection, adding columns the engine's models
+    need (nothing runs migrations, see engine/src/database/models.py)."""
+    from database.models import ensure_signal_protected_column
+    ensure_signal_protected_column(engine)
     db_url = os.getenv("DATABASE_URL", "local SQLite")
     print(f"✅ Connected to database: {db_url}")
     return True

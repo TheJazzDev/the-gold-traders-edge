@@ -11,7 +11,7 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Optional
+from typing import Callable, Optional
 
 import pandas as pd
 
@@ -81,6 +81,8 @@ sys.path.insert(0, str(_Path(__file__).parent.parent))
 from database.connection import DatabaseManager
 from database.models import SignalStatus
 from database.signal_repository import SignalRepository
+from trading.protection import ProtectionRule, ProtectionState, blended_r, step as protection_step
+from trading.protection_settings import read_protection_rule
 from utils.market_hours import market_hours_between
 
 
@@ -98,12 +100,14 @@ class SignalOutcomeTracker:
         timeframe: str,
         expiry_hours: Optional[float],
         telegram_subscriber: Optional["object"] = None,
+        protection_reader: Callable[[object], ProtectionRule] = read_protection_rule,
     ):
         self.db_manager = DatabaseManager(database_url)
         self.symbol = symbol
         self.timeframe = timeframe
         self.expiry_hours = expiry_hours
         self.telegram_subscriber = telegram_subscriber
+        self.protection_reader = protection_reader
 
     def _notify_close(self, signal, outcome: str) -> None:
         """Best-effort close notification — never let a Telegram failure
@@ -132,38 +136,83 @@ class SignalOutcomeTracker:
     def check_candle(self, candle: pd.Series, candle_time) -> None:
         with self.db_manager.session_scope() as session:
             repo = SignalRepository(session)
-            open_signals = repo.get_open_signals(symbol=self.symbol, timeframe=self.timeframe)
+            rule = self.protection_reader(session)
+            for sig in repo.get_open_signals(symbol=self.symbol, timeframe=self.timeframe):
+                if rule.enabled and sig.take_profit and sig.stop_loss != sig.entry_price:
+                    self._check_protected(repo, sig, rule, candle, candle_time)
+                else:
+                    self._check_plain(repo, sig, candle, candle_time)
 
-            for sig in open_signals:
-                signal_like = OpenSignalLike(
-                    id=sig.id,
-                    direction=sig.direction.value,
-                    entry_price=sig.entry_price,
-                    stop_loss=sig.stop_loss,
-                    take_profit=sig.take_profit,
-                    timestamp=sig.timestamp,
-                )
-                action = evaluate_signal_outcome(signal_like, candle, candle_time, self.expiry_hours)
+    def _check_plain(self, repo, sig, candle, candle_time) -> None:
+        signal_like = OpenSignalLike(
+            id=sig.id,
+            direction=sig.direction.value,
+            entry_price=sig.entry_price,
+            stop_loss=sig.stop_loss,
+            take_profit=sig.take_profit,
+            timestamp=sig.timestamp,
+        )
+        action = evaluate_signal_outcome(signal_like, candle, candle_time, self.expiry_hours)
 
-                if action == OutcomeAction.CLOSED_TP:
-                    updated = repo.close_open_signal(
-                        sig.id, exit_price=sig.take_profit,
-                        status=SignalStatus.CLOSED_TP, closed_at=candle_time,
-                    )
-                    if updated:
-                        self._notify_close(updated, "closed_tp")
-                elif action == OutcomeAction.CLOSED_SL:
-                    updated = repo.close_open_signal(
-                        sig.id, exit_price=sig.stop_loss,
-                        status=SignalStatus.CLOSED_SL, closed_at=candle_time,
-                    )
-                    if updated:
-                        self._notify_close(updated, "closed_sl")
-                elif action == OutcomeAction.EXPIRED:
-                    updated = repo.close_open_signal(
-                        sig.id, exit_price=None,
-                        status=SignalStatus.CANCELLED, closed_at=candle_time,
-                        note_suffix=f" [expired after {self.expiry_hours}h with no resolution]",
-                    )
-                    if updated:
-                        self._notify_close(updated, "expired")
+        if action == OutcomeAction.CLOSED_TP:
+            updated = repo.close_open_signal(
+                sig.id, exit_price=sig.take_profit,
+                status=SignalStatus.CLOSED_TP, closed_at=candle_time,
+            )
+            if updated:
+                self._notify_close(updated, "closed_tp")
+        elif action == OutcomeAction.CLOSED_SL:
+            updated = repo.close_open_signal(
+                sig.id, exit_price=sig.stop_loss,
+                status=SignalStatus.CLOSED_SL, closed_at=candle_time,
+            )
+            if updated:
+                self._notify_close(updated, "closed_sl")
+        elif action == OutcomeAction.EXPIRED:
+            self._expire(repo, sig, candle_time, pnl_r=None)
+
+    def _check_protected(self, repo, sig, rule: ProtectionRule, candle, candle_time) -> None:
+        """Same candle rules as the backtest engine's protected path."""
+        if candle_time <= sig.timestamp:
+            return
+        direction = sig.direction.value
+        sign = 1 if direction == "LONG" else -1
+        risk = abs(sig.entry_price - sig.stop_loss)
+        tp_r = abs(sig.take_profit - sig.entry_price) / risk
+        state = ProtectionState()
+        if sig.protected_at is not None:
+            state = ProtectionState(protected=True, stop_r=max(-1.0, rule.stop_r),
+                                    banked_r=rule.close_fraction * rule.trigger_r,
+                                    open_fraction=1.0 - rule.close_fraction)
+        stop_before = state.stop_r
+        r = protection_step(rule, state, direction, sig.entry_price, risk, tp_r,
+                            high=candle['high'], low=candle['low'])
+        if r is None:
+            if state.protected and sig.protected_at is None:
+                repo.mark_protected(sig.id, candle_time)
+            if self.expiry_hours is not None and \
+                    market_hours_between(sig.timestamp, candle_time) > self.expiry_hours:
+                self._expire(repo, sig, candle_time,
+                             pnl_r=blended_r(state, 0.0) if state.protected else None)
+            return
+
+        worst = candle['low'] if direction == "LONG" else candle['high']
+        hit_stop = sign * (worst - sig.entry_price) / risk <= stop_before
+        leg_r = stop_before if hit_stop else tp_r
+        status = SignalStatus.CLOSED_SL if hit_stop else SignalStatus.CLOSED_TP
+        updated = repo.close_open_signal(
+            sig.id, exit_price=sig.entry_price + sign * leg_r * risk,
+            status=status, closed_at=candle_time, pnl_r=r,
+        )
+        if updated:
+            self._notify_close(updated, "closed_sl" if hit_stop else "closed_tp")
+
+    def _expire(self, repo, sig, candle_time, pnl_r: Optional[float]) -> None:
+        updated = repo.close_open_signal(
+            sig.id, exit_price=None,
+            status=SignalStatus.CANCELLED, closed_at=candle_time,
+            note_suffix=f" [expired after {self.expiry_hours}h with no resolution]",
+            pnl_r=pnl_r,
+        )
+        if updated:
+            self._notify_close(updated, "expired")

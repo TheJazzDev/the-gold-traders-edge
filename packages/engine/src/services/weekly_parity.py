@@ -9,6 +9,7 @@ from typing import Callable, Iterable, List, Optional
 
 import pandas as pd
 
+from trading.protection import ProtectionRule
 from backtesting.live_parity import live_gated_strategy_func
 from backtesting.parity_replay import build_parity_text, compare, live_outcome, replay_outcomes
 
@@ -72,6 +73,7 @@ def build_weekly_parity_text(
     fetch_candles: Callable[[ParityTarget, int], pd.DataFrame],
     days: int = 7,
     now: Optional[datetime] = None,
+    protection: ProtectionRule = ProtectionRule.OFF,
 ) -> str:
     """
     `live_signals`: Signal rows (or anything with the same attributes),
@@ -92,7 +94,8 @@ def build_weekly_parity_text(
         func = live_gated_strategy_func(clone_strategy(target.strategy),
                                         min_rr=target.min_rr, min_confidence=target.min_confidence)
         replay += replay_outcomes(target.symbol, df, func, start=start,
-                                  warmup=target.warmup, expiry_hours=target.expiry_hours)
+                                  warmup=target.warmup, expiry_hours=target.expiry_hours,
+                                  protection=protection)
 
     live_keys = {(t.symbol, t.timeframe) for t in targets}
     live = []

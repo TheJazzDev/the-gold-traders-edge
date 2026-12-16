@@ -145,11 +145,14 @@ def test_weekly_report_sees_a_trade_opened_before_its_week(tmp_path, monkeypatch
             entry_price=1.1, stop_loss=1.09, take_profit=1.12, confidence=0.6,
             status=SignalStatus.PENDING))
 
-    seen = []
+    seen, rules = [], []
     monkeypatch.setattr(svc_module, 'build_weekly_parity_text',
-                        lambda targets, live, fetch, days: seen.extend(s.symbol for s in live) or 'text')
+                        lambda targets, live, fetch, days, protection:
+                        rules.append(protection) or seen.extend(s.symbol for s in live) or 'text')
     service = svc_module.MultiTimeframeService.__new__(svc_module.MultiTimeframeService)
     service.database_url, service.workers = db_url, {}
 
     assert service._build_parity_section() == 'text'
     assert seen == ['EURUSD']
+    from trading.protection import ProtectionRule
+    assert rules == [ProtectionRule()]  # replay uses the live rule (defaults: no settings rows)

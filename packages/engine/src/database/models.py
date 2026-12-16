@@ -78,6 +78,7 @@ class Signal(Base):
     # Timestamps
     executed_at = Column(DateTime, nullable=True)  # When trade was executed
     closed_at = Column(DateTime, nullable=True)    # When trade was closed
+    protected_at = Column(DateTime, nullable=True)  # trade protection banked part (trading/protection.py)
     created_at = Column(DateTime, nullable=False, server_default=func.now())
     updated_at = Column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now())
 
@@ -149,6 +150,7 @@ def init_database(database_url: str = "sqlite:///signals.db"):
     engine = create_engine(database_url, echo=False)
     Base.metadata.create_all(engine)
     ensure_signal_reference_id_column(engine)
+    ensure_signal_protected_column(engine)
     return engine
 
 
@@ -169,6 +171,19 @@ def ensure_signal_reference_id_column(engine):
         return
     with engine.begin() as conn:
         conn.execute(text('ALTER TABLE signals ADD COLUMN reference_id VARCHAR(30)'))
+
+
+
+def ensure_signal_protected_column(engine):
+    """Same check-and-alter as ensure_signal_reference_id_column, for protected_at."""
+    inspector = inspect(engine)
+    if 'signals' not in inspector.get_table_names():
+        return
+    columns = {c['name'] for c in inspector.get_columns('signals')}
+    if 'protected_at' in columns:
+        return
+    with engine.begin() as conn:
+        conn.execute(text('ALTER TABLE signals ADD COLUMN protected_at TIMESTAMP'))
 
 
 if __name__ == "__main__":

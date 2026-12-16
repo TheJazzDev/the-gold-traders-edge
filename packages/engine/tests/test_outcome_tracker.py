@@ -261,8 +261,11 @@ class TestMatchesBacktestEngine:
     drifting apart even though they're meant to encode identical logic.
     """
 
-    def test_multi_candle_replay_matches_backtest_engine(self, db_url, session_for):
+    @pytest.mark.parametrize('protected', [False, True])
+    def test_multi_candle_replay_matches_backtest_engine(self, db_url, session_for, protected):
         from backtesting.engine import BacktestEngine, Trade, TradeDirection, TradeStatus
+        from trading.protection import ProtectionRule
+        rule = ProtectionRule() if protected else ProtectionRule.OFF
 
         entry_time = datetime(2026, 1, 1, 10, 0)
         signal = make_signal(
@@ -278,6 +281,7 @@ class TestMatchesBacktestEngine:
 
         tracker = SignalOutcomeTracker(
             database_url=db_url, symbol="XAUUSD", timeframe="1h", expiry_hours=48,
+            protection_reader=lambda session: rule,
         )
         for candle_time, candle in candles:
             tracker.check_candle(candle, candle_time=candle_time)
@@ -290,7 +294,7 @@ class TestMatchesBacktestEngine:
         tracker_result = repo.get_by_id(signal.id)
 
         # Replay the identical sequence through the trusted backtester.
-        engine = BacktestEngine(initial_balance=10000, position_size_pct=2.0, slippage=0.0)
+        engine = BacktestEngine(initial_balance=10000, position_size_pct=2.0, slippage=0.0, protection=rule)
         trade = Trade(
             id=1, entry_time=entry_time, entry_price=2000.0,
             direction=TradeDirection.LONG, stop_loss=1990.0, take_profit=2030.0,
@@ -303,6 +307,7 @@ class TestMatchesBacktestEngine:
         assert tracker_result.status.value == trade.status.value
         if trade.status != TradeStatus.OPEN:
             assert tracker_result.actual_exit == trade.exit_price
+            assert tracker_result.pnl_pips / tracker_result.risk_pips == pytest.approx(trade.r_multiple)
 
 
 class TestCloseNotifications:
@@ -391,3 +396,68 @@ class TestCloseNotifications:
         )
         candle = pd.Series({'open': 2020.0, 'high': 2035.0, 'low': 2015.0, 'close': 2032.0})
         tracker.check_candle(candle, candle_time=datetime(2026, 1, 1, 11, 0))  # must not raise
+
+
+class TestTrackerProtection:
+    """The paper tracker applies trading.protection (defaults: half at +0.5R, rest to entry)."""
+
+    def _tracker(self, db_url, rule=None):
+        from trading.protection import ProtectionRule
+        return SignalOutcomeTracker(database_url=db_url, symbol="XAUUSD", timeframe="1h", expiry_hours=None,
+                                    protection_reader=lambda session: rule or ProtectionRule())
+
+    def test_tracker_protects_then_closes_at_entry_with_positive_r(self, db_url, session_for):
+        signal = make_signal(session_for, SignalDirection.LONG, entry=2000.0, sl=1990.0, tp=2020.0,
+                             timestamp=datetime(2026, 1, 1, 10, 0))
+        tracker = self._tracker(db_url)
+        tracker.check_candle(pd.Series({'high': 2006.0, 'low': 2001.0}), candle_time=datetime(2026, 1, 1, 11, 0))
+        session_for.expire_all()
+        mid = SignalRepository(session_for).get_by_id(signal.id)
+        assert mid.protected_at == datetime(2026, 1, 1, 11, 0)
+        assert mid.status == SignalStatus.PENDING
+
+        tracker.check_candle(pd.Series({'high': 2003.0, 'low': 1999.0}), candle_time=datetime(2026, 1, 1, 12, 0))
+        session_for.expire_all()
+        done = SignalRepository(session_for).get_by_id(signal.id)
+        assert done.status == SignalStatus.CLOSED_SL
+        assert done.actual_exit == 2000.0
+        assert done.pnl_pips / done.risk_pips == pytest.approx(0.25)
+
+    def test_tracker_restart_keeps_protection(self, db_url, session_for):
+        signal = make_signal(session_for, SignalDirection.LONG, entry=2000.0, sl=1990.0, tp=2020.0,
+                             timestamp=datetime(2026, 1, 1, 10, 0))
+        self._tracker(db_url).check_candle(pd.Series({'high': 2006.0, 'low': 2001.0}),
+                                           candle_time=datetime(2026, 1, 1, 11, 0))
+        # a fresh tracker (worker restart) must remember the protection
+        self._tracker(db_url).check_candle(pd.Series({'high': 2021.0, 'low': 2001.0}),
+                                           candle_time=datetime(2026, 1, 1, 12, 0))
+        session_for.expire_all()
+        done = SignalRepository(session_for).get_by_id(signal.id)
+        assert done.status == SignalStatus.CLOSED_TP
+        assert done.pnl_pips / done.risk_pips == pytest.approx(0.25 + 0.5 * 2.0)
+
+    def test_tracker_rule_off_unchanged(self, db_url, session_for):
+        from trading.protection import ProtectionRule
+        signal = make_signal(session_for, SignalDirection.LONG, entry=2000.0, sl=1990.0, tp=2020.0,
+                             timestamp=datetime(2026, 1, 1, 10, 0))
+        tracker = self._tracker(db_url, ProtectionRule.OFF)
+        tracker.check_candle(pd.Series({'high': 2006.0, 'low': 2001.0}), candle_time=datetime(2026, 1, 1, 11, 0))
+        tracker.check_candle(pd.Series({'high': 2003.0, 'low': 1989.0}), candle_time=datetime(2026, 1, 1, 12, 0))
+        session_for.expire_all()
+        done = SignalRepository(session_for).get_by_id(signal.id)
+        assert done.status == SignalStatus.CLOSED_SL
+        assert done.protected_at is None
+        assert done.pnl_pips / done.risk_pips == pytest.approx(-1.0)
+
+    def test_close_message_carries_blended_r(self, db_url, session_for):
+        from unittest.mock import MagicMock
+        from trading.protection import ProtectionRule
+        make_signal(session_for, SignalDirection.LONG, entry=2000.0, sl=1990.0, tp=2020.0,
+                    timestamp=datetime(2026, 1, 1, 10, 0))
+        telegram = MagicMock()
+        tracker = SignalOutcomeTracker(database_url=db_url, symbol="XAUUSD", timeframe="1h", expiry_hours=None,
+                                       telegram_subscriber=telegram,
+                                       protection_reader=lambda session: ProtectionRule())
+        tracker.check_candle(pd.Series({'high': 2006.0, 'low': 2001.0}), candle_time=datetime(2026, 1, 1, 11, 0))
+        tracker.check_candle(pd.Series({'high': 2003.0, 'low': 1999.0}), candle_time=datetime(2026, 1, 1, 12, 0))
+        assert telegram.send_close_notification.call_args.kwargs['r_multiple'] == pytest.approx(0.25)

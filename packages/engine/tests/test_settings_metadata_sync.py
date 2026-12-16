@@ -75,3 +75,14 @@ class TestSettingsMetadataSync:
             assert refreshed.get_typed_value() == ['order_block_retest']
         finally:
             scope.__exit__(None, None, None)
+
+
+def test_protection_settings_are_seeded(tmp_path):
+    session, scope = make_repo(tmp_path)
+    try:
+        SettingsRepository(session).initialize_defaults()
+        keys = {s.key for s in session.query(Setting).all()}
+        assert {'trade_protection_enabled', 'protection_close_fraction',
+                'protection_trigger_r', 'protection_stop_r'} <= keys
+    finally:
+        scope.__exit__(None, None, None)
