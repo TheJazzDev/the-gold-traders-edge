@@ -598,6 +598,28 @@ Trigger: HFM demo 2W/10L since 2026-11-20 (-$350.60). Live stop-out review
   for prop-firm accounts, which often restrict news trading.
 - **Close open trades before NFP/FOMC: RULED OUT** (slightly worse than both).
 
+## M15 check and pair screen on HFM data (2026-12-16, main session)
+
+Data: HFM's own M1 history exported from MT5 (scripts/mt5/ExportHistory.mq5,
+scripts/import_mt5_history.py), 2023-01 to 2026-12-16, server clock =
+Europe/Athens; checked against Dukascopy UTC 1H, 0 h shift on all 6 pairs.
+
+- **Protection on M15 exits (scripts/trade_protection_study.py), EURUSD +
+  GBPUSD, 265 trades, 0.5% risk: M15 and 1H exits agree** (the 1H study
+  holds). No rule: +29.5%, max DD 6.4%, lowest -4.2%, losing weeks 54%,
+  longest losing run 7. Half @+0.5R: +15.7%, max DD 5.1%, lowest -2.9%,
+  losing weeks 29%, run 4; test slice (70) max DD 3.1% -> 1.8%, lowest
+  -1.6% -> -0.9%. Half @+0.7R: +18.5%, max DD 4.9%, losing weeks 36%, run 6,
+  test max DD 3.1%. **Kept +0.5R**: steadier, which is the stated goal.
+  Note: on HFM data protection cuts drawdown less than on the Yahoo
+  backtest (6.4% -> 5.1% here vs 6.5% -> 2.0%).
+- **ARLB on 8 more pairs (scripts/pair_screen.py, default config + EMA200
+  gate, protection on, HFM 1H): all FAIL.** Test-slice R/trade: EURGBP -0.12
+  (56), EURJPY -0.29 (31), GBPJPY +0.07 (38), USDCHF -0.04 (43), USDCAD +0.03
+  (48), USDJPY -0.04 (28), AUDUSD +0.11 (28), NZDUSD +0.06 (30); every one
+  deepens the book's max DD (1.8% -> 2.1-3.2%). The setup works on EURUSD
+  (+0.33 R/t test) and weakly on GBPUSD (+0.09 R/t test, +0.05 all).
+
 ## Session methodology note
 
 The squeeze breakout and fib confluence attempts both went through a

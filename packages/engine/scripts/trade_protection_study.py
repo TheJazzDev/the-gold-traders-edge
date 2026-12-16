@@ -55,8 +55,12 @@ def walk_on(candles: pd.DataFrame, trade, rule: ProtectionRule, bar: str) -> Opt
     return None
 
 
+SOURCE = 'mt5'  # 'mt5' (HFM history, scripts/import_mt5_history.py) or 'dukascopy'
+
+
 def read_dukascopy(pair: str, timeframe: str) -> pd.DataFrame:
-    path = ENGINE / 'data' / 'processed' / f'{pair.lower()}_{timeframe}_dukascopy.csv'
+    """Candles from SOURCE (name kept for the scripts that import it)."""
+    path = ENGINE / 'data' / 'processed' / f'{pair.lower()}_{timeframe}_{SOURCE}.csv'
     df = pd.read_csv(path, index_col=0, parse_dates=True)
     df.index = df.index.tz_localize(None) if df.index.tz is not None else df.index
     return df
