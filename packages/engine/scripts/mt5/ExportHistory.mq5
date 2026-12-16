@@ -14,6 +14,7 @@
 input string InpSymbols = "EURUSD,GBPUSD,USDCAD,USDJPY,AUDUSD,NZDUSD,EURGBP,EURJPY,GBPJPY,USDCHF,XAUUSD";
 // Run with only EURUSD: InpSymbols=EURUSD in a .set passed via ScriptParameters
 input datetime InpFrom = D'2023.01.01 00:00';
+input bool   InpSwapsOnly = false;          // only write gte_export\swaps.csv
 
 // Server time minus UTC, in seconds, at a given server time. HFM runs on
 // GMT+2 (GMT+3 while New York is on summer time); measured live, then
@@ -80,12 +81,40 @@ bool ExportSymbol(const string symbol)
    return true;
   }
 
+// Current overnight swap terms per symbol: mode, long, short, triple-swap day.
+void ExportSwaps(const string &symbols[], const int count)
+  {
+   int file = FileOpen("gte_export\\swaps.csv", FILE_WRITE | FILE_CSV | FILE_ANSI | FILE_COMMON, ',');
+   if(file == INVALID_HANDLE)
+      return;
+   FileWrite(file, "symbol", "swap_mode", "swap_long", "swap_short", "triple_day", "point", "contract_size");
+   for(int i = 0; i < count; i++)
+     {
+      if(!SymbolSelect(symbols[i], true))
+         continue;
+      FileWrite(file, symbols[i], SymbolInfoInteger(symbols[i], SYMBOL_SWAP_MODE),
+                DoubleToString(SymbolInfoDouble(symbols[i], SYMBOL_SWAP_LONG), 4),
+                DoubleToString(SymbolInfoDouble(symbols[i], SYMBOL_SWAP_SHORT), 4),
+                SymbolInfoInteger(symbols[i], SYMBOL_SWAP_ROLLOVER3DAYS),
+                DoubleToString(SymbolInfoDouble(symbols[i], SYMBOL_POINT), 8),
+                DoubleToString(SymbolInfoDouble(symbols[i], SYMBOL_TRADE_CONTRACT_SIZE), 2));
+     }
+   FileClose(file);
+   Print("EXPORT swaps written");
+  }
+
 void OnStart()
   {
    Print("EXPORT server offset now: ", (int)(TimeTradeServer() - TimeGMT()), " s; max bars: ",
          TerminalInfoInteger(TERMINAL_MAXBARS));
    string symbols[];
    int count = StringSplit(InpSymbols, ',', symbols);
+   ExportSwaps(symbols, count);
+   if(InpSwapsOnly)
+     {
+      Print("EXPORT done");
+      return;
+     }
    for(int i = 0; i < count; i++)
       ExportSymbol(symbols[i]);
    Print("EXPORT done");
