@@ -678,6 +678,17 @@ target).
   DD 13.4%, the least bad); F4 no New York -0.097. **Gold OBR across 2019-26:
   -0.06 / +0.03 / -0.02 R/t: no edge; filters cut the damage, not the sign.
   Gold stays paused.**
+- **Liquidity-sweep entry (scripts/gold_sweep_test.py, rules committed first
+  37f66ab): FAIL.** 1H: a confirmed swing (3 bars each side, last 48 h,
+  untaken) is swept and the candle closes back inside; enter at the close,
+  stop past the sweep extreme, 2R target, protection on, 72 h expiry.
+  Development 2019-22, all four variants clearly negative: no trend filter
+  buffer 0.2 -0.157 R/t (1,310 trades), buffer 0.5 -0.090; with trend (4H
+  EMA50 + 5-day move) buffer 0.2 -0.115, buffer 0.5 -0.083 (481 trades, best).
+  Test of the best once: 2023-24 -0.071 (252), 2025-26 -0.010 (239), 2023-26
+  -0.041 R/t, -10.1% at 0.5% risk, max DD 17.8%. A mechanical swing sweep is
+  far too common to be an edge on gold; the user's chart read uses context
+  this rule doesn't capture.
 - Note: this scored gold 2025-26 for OBR variants only. The scalping
   session's held-out 2025+ gold set is still unseen for any NEW gold idea.
 
