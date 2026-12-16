@@ -14,8 +14,9 @@ from typing import Dict, List, Optional
 
 import pandas as pd
 
-from backtesting.engine import TradeDirection, TradeStatus
+from backtesting.engine import TradeStatus
 from backtesting.live_parity import StrategyFunc, run_on_window
+from trading.protection import ProtectionRule
 
 _REPLAY_OUTCOME = {
     TradeStatus.CLOSED_TP: 'tp',
@@ -74,20 +75,21 @@ def live_outcome(symbol, time, direction, status, pnl_pips, risk_pips, notes) ->
 
 def replay_outcomes(symbol: str, df: pd.DataFrame, strategy_func: StrategyFunc,
                     start: pd.Timestamp, warmup: int,
-                    expiry_hours: Optional[float]) -> List[TradeOutcome]:
+                    expiry_hours: Optional[float],
+                    protection: ProtectionRule = ProtectionRule.OFF) -> List[TradeOutcome]:
     """Backtest df from `start` (with `warmup` candles of history) under live's gates and expiry."""
     candles = df.index[df.index >= start]
     if len(candles) == 0:
         return []
-    result = run_on_window(df, candles[0], strategy_func, warmup=warmup, expiry_hours=expiry_hours)
+    result = run_on_window(df, candles[0], strategy_func, warmup=warmup, expiry_hours=expiry_hours,
+                           protection=protection)
 
     outcomes = []
     for trade in result.trades:
         outcome = _REPLAY_OUTCOME[trade.status]
         r = None
         if outcome in ('tp', 'sl'):
-            sign = 1 if trade.direction == TradeDirection.LONG else -1
-            r = round((trade.exit_price - trade.entry_price) * sign / abs(trade.entry_price - trade.stop_loss), 2)
+            r = round(trade.r_multiple, 2)
         outcomes.append(TradeOutcome(symbol=symbol, time=pd.Timestamp(trade.entry_time),
                                      direction=trade.direction.name, outcome=outcome, r=r))
     return outcomes

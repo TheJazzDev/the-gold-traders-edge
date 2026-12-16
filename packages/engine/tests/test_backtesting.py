@@ -314,3 +314,48 @@ class TestSignalClass:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+class TestEngineProtection:
+    """The engine applies trading.protection when given a rule."""
+
+    @staticmethod
+    def candles(rows):
+        idx = pd.date_range('2026-01-05 00:00', periods=len(rows), freq='1h')
+        return pd.DataFrame([{'open': o, 'high': h, 'low': l, 'close': c, 'volume': 1}
+                             for o, h, l, c in rows], index=idx)
+
+    @staticmethod
+    def one_long(df, idx):
+        if idx == 0:
+            return Signal(time=df.index[0], direction=TradeDirection.LONG, entry_price=100.0,
+                          stop_loss=90.0, take_profit=120.0, signal_name='t')
+        return None
+
+    ROWS = [(100, 100, 100, 100), (100, 106, 101, 105), (105, 105, 99, 99), (99, 99, 99, 99)]
+
+    def test_engine_without_protection_unchanged(self):
+        engine = BacktestEngine(initial_balance=10000, position_size_pct=1.0)
+        result = engine.run(self.candles(self.ROWS), self.one_long)
+        trade = result.trades[0]
+        assert trade.status == TradeStatus.CLOSED_MANUAL  # never hit 90 or 120
+        assert trade.protected_at is None
+
+    def test_engine_protection_blends_r(self):
+        from trading.protection import ProtectionRule
+        engine = BacktestEngine(initial_balance=10000, position_size_pct=1.0, protection=ProtectionRule())
+        df = self.candles(self.ROWS)
+        result = engine.run(df, self.one_long)
+        trade = result.trades[0]
+        assert trade.status == TradeStatus.CLOSED_SL
+        assert trade.r_multiple == pytest.approx(0.25)
+        assert trade.exit_price == pytest.approx(100.0)
+        assert trade.protected_at == df.index[1]
+        assert trade.pnl > 0
+
+    def test_plain_close_sets_r_multiple(self):
+        engine = BacktestEngine(initial_balance=10000, position_size_pct=1.0)
+        rows = [(100, 100, 100, 100), (100, 121, 101, 120)]
+        trade = engine.run(self.candles(rows), self.one_long).trades[0]
+        assert trade.status == TradeStatus.CLOSED_TP
+        assert trade.r_multiple == pytest.approx(2.0)

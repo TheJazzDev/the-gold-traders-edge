@@ -111,3 +111,21 @@ class TestReplayOutcomes:
             (pd.Timestamp('2026-09-28 07:00'), 'tp', 2.0),
             (pd.Timestamp('2026-09-29 07:00'), 'open', None),
         ]
+
+
+def test_replay_outcomes_uses_blended_r():
+    from trading.protection import ProtectionRule
+    idx = pd.date_range('2026-09-28 00:00', periods=12, freq='1h')
+    df = pd.DataFrame({'open': 100.0, 'high': 100.0, 'low': 100.0, 'close': 100.0, 'volume': 1}, index=idx)
+    df.iloc[7, df.columns.get_loc('high')] = 106.0   # +0.6R after the 06:00 entry
+    df.iloc[8, df.columns.get_loc('low')] = 99.0     # back through entry
+
+    def strategy_func(frame, i):
+        if frame.index[i] == pd.Timestamp('2026-09-28 06:00'):
+            return Signal(time=frame.index[i], direction=TradeDirection.LONG, entry_price=100.0,
+                          stop_loss=90.0, take_profit=120.0, signal_name='t')
+        return None
+
+    out = replay_outcomes('EURUSD', df, strategy_func, start=pd.Timestamp('2026-09-28 05:00'),
+                          warmup=5, expiry_hours=None, protection=ProtectionRule())
+    assert [(o.outcome, o.r) for o in out] == [('sl', 0.25)]

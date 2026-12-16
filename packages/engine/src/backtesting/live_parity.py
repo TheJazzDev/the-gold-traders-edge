@@ -20,6 +20,7 @@ from typing import Callable, Dict, List, Optional
 import pandas as pd
 
 from backtesting.engine import BacktestEngine, BacktestResult, Signal, Trade, TradeStatus
+from trading.protection import ProtectionRule
 from signals.realtime_generator import SignalValidator
 
 # Matches the live `min_rr_ratio` / `min_confidence` settings.
@@ -44,7 +45,8 @@ def live_gated_strategy_func(strategy, min_rr: float = PRODUCTION_MIN_RR,
 
 
 def run_on_window(df: pd.DataFrame, start: pd.Timestamp, strategy_func: StrategyFunc,
-                  warmup: int, expiry_hours: Optional[float] = None) -> BacktestResult:
+                  warmup: int, expiry_hours: Optional[float] = None,
+                  protection: ProtectionRule = ProtectionRule.OFF) -> BacktestResult:
     """
     Backtest df from `start` onward, feeding the strategy `warmup` extra
     candles of history before `start` without letting it trade on them.
@@ -58,7 +60,7 @@ def run_on_window(df: pd.DataFrame, start: pd.Timestamp, strategy_func: Strategy
             return None
         return strategy_func(frame_df, idx)
 
-    engine = BacktestEngine(initial_balance=10000, position_size_pct=2.0)
+    engine = BacktestEngine(initial_balance=10000, position_size_pct=2.0, protection=protection)
     return engine.run(frame, windowed, max_open_trades=1, expiry_hours=expiry_hours)
 
 

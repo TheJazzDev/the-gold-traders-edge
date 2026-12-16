@@ -11,6 +11,7 @@ from datetime import datetime
 from enum import Enum
 import json
 
+from trading.protection import ProtectionRule, ProtectionState, step as protection_step
 from utils.market_hours import market_hours_between
 
 
@@ -44,6 +45,9 @@ class Trade:
     status: TradeStatus = TradeStatus.OPEN
     pnl: float = 0.0
     pnl_pips: float = 0.0
+    r_multiple: Optional[float] = None  # blended when protection banked part of it
+    protected_at: Optional[pd.Timestamp] = None
+    protection_state: Optional[ProtectionState] = field(default=None, repr=False)
     
     # Metadata
     signal_name: str = ""
@@ -62,6 +66,11 @@ class Trade:
         else:
             self.pnl = (self.entry_price - exit_price) * self.position_size
             self.pnl_pips = (self.entry_price - exit_price) * 10
+        risk = abs(self.entry_price - self.stop_loss)
+        if risk > 0:
+            move = exit_price - self.entry_price if self.direction == TradeDirection.LONG \
+                else self.entry_price - exit_price
+            self.r_multiple = move / risk
     
     @property
     def risk_reward(self) -> Optional[float]:
@@ -264,11 +273,13 @@ class BacktestEngine:
         position_size_pct: float = 2.0,  # Risk 2% per trade
         commission: float = 0.0,  # Commission per trade
         slippage: float = 0.0,  # Slippage in price units
+        protection: ProtectionRule = ProtectionRule.OFF,  # see trading/protection.py
     ):
         self.initial_balance = initial_balance
         self.position_size_pct = position_size_pct
         self.commission = commission
         self.slippage = slippage
+        self.protection = protection
         
         self.balance = initial_balance
         self.trades: List[Trade] = []
@@ -360,6 +371,11 @@ class BacktestEngine:
         trades_to_remove = []
         
         for trade in self.open_trades:
+            if self.protection.enabled and trade.take_profit:
+                if self._step_protected(trade, candle, current_time):
+                    trades_to_remove.append(trade)
+                continue
+
             exit_price = None
             status = None
             
@@ -391,6 +407,33 @@ class BacktestEngine:
         for trade in trades_to_remove:
             self.open_trades.remove(trade)
     
+    def _step_protected(self, trade: Trade, candle: pd.Series, current_time: pd.Timestamp) -> bool:
+        """Advance one trade under the protection rule; True when it closed.
+        Slippage is not applied on this path (it is 0 in every replay)."""
+        if trade.protection_state is None:
+            trade.protection_state = ProtectionState()
+        state = trade.protection_state
+        direction = 'LONG' if trade.direction == TradeDirection.LONG else 'SHORT'
+        sign = 1 if direction == 'LONG' else -1
+        risk = abs(trade.entry_price - trade.stop_loss)
+        tp_r = abs(trade.take_profit - trade.entry_price) / risk
+        stop_before = state.stop_r
+        r = protection_step(self.protection, state, direction, trade.entry_price, risk, tp_r,
+                            high=candle['high'], low=candle['low'])
+        if r is None:
+            if state.protected and trade.protected_at is None:
+                trade.protected_at = current_time
+            return False
+        worst_price = candle['low'] if direction == 'LONG' else candle['high']
+        hit_stop = sign * (worst_price - trade.entry_price) / risk <= stop_before  # step checks SL first
+        leg_r = stop_before if hit_stop else tp_r
+        status = TradeStatus.CLOSED_SL if hit_stop else TradeStatus.CLOSED_TP
+        trade.close(current_time, trade.entry_price + sign * leg_r * risk, status)
+        trade.r_multiple = r
+        trade.pnl = r * risk * trade.position_size
+        self.balance += trade.pnl - self.commission
+        return True
+
     def expire_trades(self, current_time: pd.Timestamp, expiry_hours: float):
         """
         Cancel trades open longer than `expiry_hours` market hours, after
