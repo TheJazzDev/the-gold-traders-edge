@@ -238,3 +238,172 @@ def backtest():
 
 if __name__ == '__main__' and len(sys.argv) > 1 and sys.argv[1] == 'backtest':
     backtest()
+
+
+# ---------------------------------------------------------------------------
+# Diagnose: what does the market look like at entry for winners vs losers?
+# Features use only candles up to the entry candle's close.
+
+def entry_features(h1: pd.DataFrame, when: pd.Timestamp, long: bool, entry: float) -> dict:
+    t = when + pd.Timedelta(hours=1)
+    x = h1[h1.index < t]
+    if len(x) < 300:
+        return {}
+    sign = 1 if long else -1
+    a14 = atr(x.tail(80), 14).iloc[-1]
+    a56 = atr(x.tail(120), 56).iloc[-1]
+    close = x['close']
+    ema200 = close.ewm(span=200, adjust=False).mean().iloc[-1]
+    h4 = x.resample('4h').agg({'high': 'max', 'low': 'min', 'close': 'last'}).dropna()
+    ema50_4h = h4['close'].ewm(span=50, adjust=False).mean().iloc[-1]
+    d1 = x.resample('1D').agg({'high': 'max', 'low': 'min', 'close': 'last'}).dropna()
+    ema20_d = d1['close'].ewm(span=20, adjust=False).mean().iloc[-1]
+    day = x[x.index >= t.normalize()]
+    day_hi, day_lo = (day['high'].max(), day['low'].min()) if len(day) else (np.nan, np.nan)
+    return {
+        'with_1h_ema200': sign * (entry - ema200) > 0,
+        'with_4h_ema50': sign * (entry - ema50_4h) > 0,
+        'with_daily_ema20': sign * (entry - ema20_d) > 0,
+        'move_24h_atr': sign * (close.iloc[-1] - close.iloc[-25]) / a56,   # >0: already moving our way
+        'move_5d_atr': sign * (close.iloc[-1] - close.iloc[-121]) / a56,
+        'room_in_day_atr': ((entry - day_lo) if not long else (day_hi - entry)) / a56,  # distance to the day's far end
+        'vol_ratio': a14 / a56,                                             # >1: volatility expanding
+        'session': 'Asia' if when.hour < 7 else 'London' if when.hour < 12 else 'New York' if when.hour < 21 else 'late',
+    }
+
+
+def diagnose():
+    h1 = load('1h')
+    # live paper trades
+    d = live()
+    d = d[d.mfe_r < 20]
+    signals = {s['id']: s for s in json.load(open('/private/tmp/claude-501/s/807892104563/scratchpad/gold_signals.json'))}
+    feats = []
+    for _, r in d.iterrows():
+        s = signals[r['id']]
+        f = entry_features(h1, r['entry_time'], r['direction'] == 'LONG', s['entry_price'])
+        f.update(group='win' if r['status'] == 'closed_tp' else (r.get('class') or 'loss'))
+        feats.append(f)
+    live_f = pd.DataFrame(feats)
+    print('===== LIVE: winners vs "wrong direction" losers (medians / shares)')
+    for g in ('win', 'wrong'):
+        x = live_f[live_f.group == g]
+        print(f'  {g:6s} n={len(x):>2} with1H {x.with_1h_ema200.mean():4.0%} with4H {x.with_4h_ema50.mean():4.0%} '
+              f'withD {x.with_daily_ema20.mean():4.0%} move24h {x.move_24h_atr.median():+.2f} '
+              f'move5d {x.move_5d_atr.median():+.2f} room {x.room_in_day_atr.median():.2f} vol {x.vol_ratio.median():.2f} '
+              f'sessions {x.session.value_counts().to_dict()}')
+
+    # backtest trades with the same features
+    import contextlib, io
+    sys.path.insert(0, str(ENGINE / 'scripts'))
+    import filter_tests as ft
+    from backtesting.engine import TradeDirection, TradeStatus
+    from backtesting.live_parity import PRODUCTION_MIN_CONFIDENCE, live_gated_strategy_func, run_on_window
+    from trading.protection import ProtectionRule
+    _, tuned = ft.load('XAUUSD')
+    strategy, warmup = ft.build('XAUUSD', tuned, {})
+    gated = live_gated_strategy_func(strategy, min_confidence=PRODUCTION_MIN_CONFIDENCE)
+    with contextlib.redirect_stdout(io.StringIO()):
+        res = run_on_window(h1, h1.index[warmup], gated, warmup=warmup, expiry_hours=tuned['expiry_hours'],
+                            protection=ProtectionRule())
+    rows = []
+    for t in res.trades:
+        if t.status not in (TradeStatus.CLOSED_TP, TradeStatus.CLOSED_SL):
+            continue
+        long = t.direction == TradeDirection.LONG
+        f = entry_features(h1, t.entry_time, long, t.entry_price)
+        if not f:
+            continue
+        cost = h1.loc[t.entry_time, 'spread'] * 0.01 + 0.10
+        f.update(entry=t.entry_time, r=t.r_multiple - cost / abs(t.entry_price - t.stop_loss),
+                 period='2023-24' if t.entry_time < pd.Timestamp('2025-01-01') else '2025-26')
+        rows.append(f)
+    b = pd.DataFrame(rows)
+    b.to_csv('/private/tmp/claude-501/s/807892104563/scratchpad/gold_bt_features.csv', index=False)
+    print(f'\n===== BACKTEST ({len(b)} trades, protection on, after costs): R/trade by condition, each period')
+    def show(label, mask):
+        parts = []
+        for p in ('2023-24', '2025-26'):
+            y = b[(b.period == p) & mask]
+            n = b[(b.period == p) & ~mask]
+            parts.append(f'{p}: yes {y.r.mean():+.3f} (n={len(y)}) / no {n.r.mean():+.3f} (n={len(n)})')
+        print(f'  {label:34s} ' + ' | '.join(parts))
+    show('with 1H EMA200', b.with_1h_ema200)
+    show('with 4H EMA50', b.with_4h_ema50)
+    show('with daily EMA20', b.with_daily_ema20)
+    show('all three trends agree', b.with_1h_ema200 & b.with_4h_ema50 & b.with_daily_ema20)
+    show('24h move already our way', b.move_24h_atr > 0)
+    show('5-day move already our way', b.move_5d_atr > 0)
+    show('room in day > 1 ATR', b.room_in_day_atr > 1)
+    show('volatility expanding (>1)', b.vol_ratio > 1)
+    for sess in ('Asia', 'London', 'New York', 'late'):
+        show(f'session {sess}', b.session == sess)
+
+
+if __name__ == '__main__' and len(sys.argv) > 1 and sys.argv[1] == 'diagnose':
+    diagnose()
+
+
+# ---------------------------------------------------------------------------
+# Filter test on gold 2019-2022, data none of these filters were chosen on.
+# Rules fixed before running (2026-12-16). Filters were picked from the
+# 2023-24 and 2025-26 backtests + live trades (diagnose above):
+#   F1 five_day   the last 5 days (120 x 1H) already moved our way (> 0 ATR)
+#   F2 trend_4h   entry on our side of the 4H EMA50
+#   F3 both       F1 and F2
+#   F4 no_ny      no entries on candles opening 12:00-20:59 UTC
+# Pass (2019-2022, protection on, spread + $0.10, 0.5% risk): >= 100 trades,
+# R/trade > 0 and above the baseline's, max drawdown not above the baseline's.
+
+GOLD_FILTERS = {
+    'baseline': lambda f, hour: True,
+    'F1 five_day': lambda f, hour: f['move_5d_atr'] > 0,
+    'F2 trend_4h': lambda f, hour: f['with_4h_ema50'],
+    'F3 both': lambda f, hour: f['move_5d_atr'] > 0 and f['with_4h_ema50'],
+    'F4 no_ny': lambda f, hour: not (12 <= hour < 21),
+}
+
+
+def filter_test(start='2019-01-01', end='2023-01-01'):
+    import contextlib, io
+    sys.path.insert(0, str(ENGINE / 'scripts'))
+    import filter_tests as ft
+    from backtesting.engine import TradeDirection, TradeStatus
+    from backtesting.live_parity import PRODUCTION_MIN_CONFIDENCE, live_gated_strategy_func, run_on_window
+    from trading.protection import ProtectionRule
+    _, tuned = ft.load('XAUUSD')
+    h1 = load('1h')
+    h1 = h1[h1.index < pd.Timestamp(end)]
+    first = h1.index[h1.index >= pd.Timestamp(start)][0]
+    print(f'gold 1H {h1.index[0]} .. {h1.index[-1]}; trades from {first}')
+    for name, keep in GOLD_FILTERS.items():
+        strategy, warmup = ft.build('XAUUSD', tuned, {})
+        gated = live_gated_strategy_func(strategy, min_confidence=PRODUCTION_MIN_CONFIDENCE)
+
+        def func(frame, idx, keep=keep):
+            s = gated(frame, idx)
+            if s is None:
+                return None
+            f = entry_features(frame.iloc[:idx + 1], frame.index[idx], s.direction == TradeDirection.LONG, s.entry_price)
+            return s if f and keep(f, frame.index[idx].hour) else None
+
+        start_ts = max(first, h1.index[warmup])
+        with contextlib.redirect_stdout(io.StringIO()):
+            res = run_on_window(h1, start_ts, func, warmup=warmup, expiry_hours=tuned['expiry_hours'],
+                                protection=ProtectionRule())
+        v = np.array([t.r_multiple - (h1.loc[t.entry_time, 'spread'] * 0.01 + 0.10) / abs(t.entry_price - t.stop_loss)
+                      for t in sorted(res.trades, key=lambda t: t.entry_time)
+                      if t.status in (TradeStatus.CLOSED_TP, TradeStatus.CLOSED_SL)])
+        if not len(v):
+            print(f'  {name:12s} n=0')
+            continue
+        rng = np.random.default_rng(1)
+        lo, hi = np.percentile(v[rng.integers(0, len(v), (4000, len(v)))].mean(1), [2.5, 97.5])
+        eq = np.cumsum(v * 0.5)
+        dd = (np.maximum.accumulate(np.concatenate([[0.0], eq]))[1:] - eq).max()
+        print(f'  {name:12s} n={len(v):>3} WR {(v > 0).mean():4.0%} {v.mean():+.3f}R/t (95% {lo:+.2f}..{hi:+.2f}) '
+              f'total {eq[-1]:+5.1f}% maxDD {dd:4.1f}%')
+
+
+if __name__ == '__main__' and len(sys.argv) > 1 and sys.argv[1] == 'filters':
+    filter_test()
