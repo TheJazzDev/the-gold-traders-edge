@@ -612,6 +612,23 @@ test a new idea. Table: `docs/superpowers/2026-12-16-gold-reaction-study.md`.
 Also learned: MT5's `.hcc` files can be read directly (M1 with spread, HFM
 2020-2026). HFM's server clock follows Europe, FundedNext's follows New York.
 
+## Gold day trades and four more ARLB pairs (2026-12-16)
+
+**Seven gold ideas held for hours: ALL RULED OUT** (rules fixed first:
+`2026-12-16-gold-day-trades-design.md`; `scripts/gold_day_trades.py`). HFM
+2020-2024, average R after mid costs: London breakout -0.082 (1,249 trades),
+New York breakout -0.013 (1,235), Asian range breakout -0.032 (1,079), Asian
+hours long -0.015 (1,266), short before the London fix -0.029 (1,267), day
+momentum -0.028 (759), 20-day trend -0.294 (45). None had 4 of 5 years up.
+FundedNext: New York breakout +0.029 (95% -0.063..+0.121), the rest negative.
+2025-2026 gold trade results are still sealed.
+
+**ARLB on more pairs (`pair_screen.py`, Dukascopy 1H to 2026-11-30, protection
+on), test slice: ALL FAIL.** EURGBP -0.108R/t (53), EURJPY -0.297 (33), GBPJPY
++0.069 (38, thin, 95% -0.17..+0.31, deepens book drawdown), USDCHF -0.062 (43).
+USDCAD, USDJPY, AUDUSD, NZDUSD: no Dukascopy data yet. Live book on the same
+slice at 0.5% risk: +7.1%, max DD 1.8%; protection off +18.0%, max DD 3.1%.
+
 ## Session methodology note
 
 The squeeze breakout and fib confluence attempts both went through a
