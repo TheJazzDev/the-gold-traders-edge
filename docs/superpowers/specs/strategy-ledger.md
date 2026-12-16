@@ -573,6 +573,31 @@ more signal volume — see "New strategies, gold-only" below instead.
 
 ---
 
+## Trade management and news (2026-12-16)
+
+Trigger: HFM demo 2W/10L since 2026-11-20 (-$350.60). Live stop-out review
+(scratchpad analysis of the 10 SL fills): 6 of 10 were at least +0.5R first;
+4 of 10 went only 1.3-1.4R against before reaching the target within 8-17 h;
+4-5 were wrong calls (3-5.7R against); EURUSD+GBPUSD both stopped at the
+2026-12-04 NFP release (13:30 UTC).
+
+- **Trade protection, half off at +0.5R, rest to entry: ADOPTED, live
+  2026-12-16** (spec 2026-12-16-trade-protection-design.md). EURUSD+GBPUSD
+  at 0.5% risk: total +32% -> +20%, max DD 6.5% -> 2.0%, lowest vs start
+  -6.5% -> -1.8%, losing weeks 49% -> 25%, win rate 45% -> 79%. Half at
+  +1R was worse on every count. Gold ~0 under every rule: gold orders paused.
+- **Wider stop (scripts/stop_and_news_tests.py, protection on): RULED OUT.**
+  x1.25 same target: +21.4% -> +16.0%, max DD 2.4% -> 3.1%. x1.5: +5.3%,
+  max DD 5.0%. The "stopped by a whisker" live trades are a minority across
+  242 backtest trades; widening costs more on the rest. Gold also worse.
+- **Skip entries on NFP/FOMC days: small, consistent gain.** FX all +20.9%
+  vs +21.4% (same), test slice lowest vs start -1.4% -> -0.3%, max DD 1.8% ->
+  1.3%, R/t +0.233 -> +0.260 (76 test trades). Gold +3.8% -> +7.8%, max DD
+  7.7% -> 4.8%. Calendar is rule-based (NFP first Friday 08:30 NY, FOMC
+  scheduled days); CPI not included. Not significant on its own; sensible
+  for prop-firm accounts, which often restrict news trading.
+- **Close open trades before NFP/FOMC: RULED OUT** (slightly worse than both).
+
 ## Session methodology note
 
 The squeeze breakout and fib confluence attempts both went through a
