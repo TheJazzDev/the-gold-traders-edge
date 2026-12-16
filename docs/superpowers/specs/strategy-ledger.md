@@ -598,6 +598,20 @@ Trigger: HFM demo 2W/10L since 2026-11-20 (-$350.60). Live stop-out review
   for prop-firm accounts, which often restrict news trading.
 - **Close open trades before NFP/FOMC: RULED OUT** (slightly worse than both).
 
+## Gold scalping on M1/M5: reactions at levels (2026-12-16)
+
+RULED OUT as rules. 22 candidates fixed beforehand (fib 38.2/50/61.8, EMA20/50,
+Bollinger and stop hunts on M1 and M5; previous day, Asian and London highs and
+lows; day open; $10 and $50 steps; London and New York opens), with-trend
+pullback entries, 0.6-unit win and stop, 10 minutes, HFM M1 2020-2024
+(161,996 entries), compared with fake levels. Best average before costs
++0.015 unit against a 0.13 unit cost. Nothing positive after costs in any
+year. FundedNext prices agree. 2025-2026 trade results are still sealed and can
+test a new idea. Table: `docs/superpowers/2026-12-16-gold-reaction-study.md`.
+
+Also learned: MT5's `.hcc` files can be read directly (M1 with spread, HFM
+2020-2026). HFM's server clock follows Europe, FundedNext's follows New York.
+
 ## Session methodology note
 
 The squeeze breakout and fib confluence attempts both went through a
