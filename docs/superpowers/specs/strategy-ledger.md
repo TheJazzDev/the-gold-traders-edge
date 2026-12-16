@@ -666,6 +666,18 @@ target).
   -0.019, skip -0.005, move -0.018. **Sweep-aware stops help a little in
   2023-24 and not at all in 2025-26; gold OBR stays about break-even, so gold
   orders stay paused.** The main loss cause is entry direction, not stops.
+- **Why the 19 "wrong direction" trades lose (diagnose, 697 backtest trades):**
+  consistent in 2023-24 AND 2025-26: entries where the last 5 days already
+  moved our way (+0.08 / +0.05 R/t vs -0.08 / -0.15) and entries with the 4H
+  EMA50 (+0.08 / +0.02 vs -0.11 / -0.12); New York-session entries negative in
+  both. Live: the wrong-direction losers had a median 5-day move of +3.4 ATR
+  our way vs +9.7 for winners (fading the bigger trend).
+- **Filters on gold 2019-2022 (fresh HFM data, rules committed first, 2bcaf99):
+  ALL FAIL.** Baseline OBR -0.062 R/t (636 trades, -19.7% at 0.5% risk, max
+  DD 21.3%). F1 5-day move -0.070; F2 4H trend -0.077; F3 both -0.054 (-10.9%,
+  DD 13.4%, the least bad); F4 no New York -0.097. **Gold OBR across 2019-26:
+  -0.06 / +0.03 / -0.02 R/t: no edge; filters cut the damage, not the sign.
+  Gold stays paused.**
 - Note: this scored gold 2025-26 for OBR variants only. The scalping
   session's held-out 2025+ gold set is still unseen for any NEW gold idea.
 
