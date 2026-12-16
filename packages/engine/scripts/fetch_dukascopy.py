@@ -38,8 +38,9 @@ RAW = ENGINE / 'data' / 'raw' / 'dukascopy'
 OUT = ENGINE / 'data' / 'processed'
 BASE_URL = 'https://datafeed.dukascopy.com/datafeed'
 RECORD = struct.Struct('>IIIIIf')
-WORKERS = 2
-RETRIES = 8
+WORKERS = 1
+PAUSE = 3.0  # seconds between requests: ~200 quick ones trip a 429 that lasts ~45 min
+RETRIES = 15
 
 
 def scale_for(pair: str) -> float:
@@ -77,8 +78,15 @@ def _parse(raw: bytes, midnight: datetime, scale: float) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=columns, index=pd.DatetimeIndex(index))
 
 
+def drop_closed_market(df: pd.DataFrame) -> pd.DataFrame:
+    """Dukascopy fills weekends and holidays with flat, zero-volume candles;
+    a strategy must not see them as real quiet trading."""
+    flat = (df['volume'] == 0) & (df['high'] == df['low'])
+    return df[~flat]
+
+
 def resample(df: pd.DataFrame, rule: str) -> pd.DataFrame:
-    out = df.resample(rule, label='left', closed='left').agg(
+    out = drop_closed_market(df).resample(rule, label='left', closed='left').agg(
         {'open': 'first', 'high': 'max', 'low': 'min', 'close': 'last', 'volume': 'sum'})
     return out.dropna(subset=['open'])
 
@@ -105,11 +113,11 @@ def _fetch(url: str, cached: Path, label: str) -> bytes:
     last_error = None
     for attempt in range(RETRIES):
         try:
-            time.sleep(0.15)  # stay under the rate limit
+            time.sleep(PAUSE)  # stay under the rate limit
             response = _session().get(url, timeout=60)
             if response.status_code == 429:  # rate limited: back off, keep the session
                 last_error = "429 Too Many Requests"
-                time.sleep(30 * (attempt + 1))
+                time.sleep(300)  # the block lasts tens of minutes
                 continue
             if response.status_code == 404:
                 content = b''
@@ -169,7 +177,7 @@ def main():
         t0 = time.time()
         if args.hourly:
             hours = fetch_pair_hourly(pair, start, end)
-            save(hours, OUT / f'{pair.lower()}_1h_dukascopy.csv')
+            save(drop_closed_market(hours), OUT / f'{pair.lower()}_1h_dukascopy.csv')
             print(f'{pair}: {len(hours)} hours {hours.index[0]} .. {hours.index[-1]} '
                   f'({time.time() - t0:.0f}s)', flush=True)
             continue

@@ -64,3 +64,12 @@ def test_parse_month_offsets_from_month_start():
     df = parse_month(raw, date(2025, 6, 1), 1e5)
     assert list(df.index) == [pd.Timestamp('2025-06-01 00:00'), pd.Timestamp('2025-06-02 01:00')]
     assert df.iloc[1].high == pytest.approx(0.8512)
+
+
+def test_flat_zero_volume_candles_are_dropped():
+    # Dukascopy fills weekends and holidays with flat, zero-volume candles
+    from fetch_dukascopy import drop_closed_market
+    idx = pd.date_range('2025-06-06 21:00', periods=3, freq='1h')
+    df = pd.DataFrame({'open': [1.1, 1.2, 1.2], 'high': [1.2, 1.2, 1.2], 'low': [1.0, 1.2, 1.2],
+                       'close': [1.2, 1.2, 1.2], 'volume': [5.0, 0.0, 0.0]}, index=idx)
+    assert list(drop_closed_market(df).index) == [idx[0]]
