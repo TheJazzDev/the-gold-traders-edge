@@ -44,6 +44,11 @@ symbol), so it keeps working when the API is unreachable.
 - The partial close is reported to `POST /v1/ea/orders/{id}/protect`, and the
   fill report carries `risk_money`, so the dashboard's broker R counts both
   halves.
+- `tests/ProtectHarness.mq5` checks the partial close, the stop move, a
+  restart and an unsplittable lot in the Strategy Tester (no API needed).
+  Passed 2026-12-16 on HFM EURUSD (hedging), 1-minute OHLC, 2026-12-01..12.
+  Run it from a portable copy of the terminal with no chart profiles, so no
+  live EA starts alongside it.
 - The engine's backtest and paper tracker apply the same rule from candles
   (`packages/engine/src/trading/protection.py`).
 
