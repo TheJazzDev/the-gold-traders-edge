@@ -22,15 +22,21 @@ When MT5 stops, the container exits and Railway starts a new one.
 
 ## Build and deploy
 
-```
-sh packages/mt5-terminal/make-vendor.sh   # once, and again for a newer MT5 build
-sh packages/mt5-terminal/deploy.sh
-```
+The service deploys from GitHub (`railway.json` in this folder: Dockerfile
+build, redeploys only when `packages/mt5-ea/**` or `packages/mt5-terminal/**`
+change). The MT5 program files are not in this repository: `fetch-mt5.sh`
+downloads them during the build from the private release
+`TheJazzDev/mt5-vendor` `mt5-build-v1`, four 30 MB parts, and checks the
+SHA-256. The service needs `MT5_VENDOR_TOKEN`, a fine-grained GitHub token
+with Contents read-only on that repository only. Keep that repository
+private: it holds MetaQuotes' software.
 
-The service is not linked to GitHub. `make-vendor.sh` packs the MT5 program
-files from a Mac install into `vendor/mt5.tar.gz` (not in the repository), and
-`deploy.sh` uploads that with the EA sources. MetaQuotes' own installer hangs
-in Railway's builder, which is why the files are packed from a desktop.
+`sh packages/mt5-terminal/deploy.sh` still deploys from a local checkout.
+
+New MT5 build: run `make-vendor.sh`, `split -b 30m vendor/mt5.tar.gz
+mt5.tar.gz.part-`, create a new release in `mt5-vendor` and upload the parts,
+then update the asset IDs and SHA-256 in `fetch-mt5.sh`. Upload parts, not
+the whole file: large single uploads from the dev machine stall.
 
 ## Railway service settings
 

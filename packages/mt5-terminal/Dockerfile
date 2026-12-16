@@ -1,7 +1,8 @@
 # MT5 terminal under Wine, running the Gold Trader's Edge EA.
 # Build context is the repository root:
 #   docker build -f packages/mt5-terminal/Dockerfile .
-# Needs vendor/mt5.tar.gz (make-vendor.sh); deploy with deploy.sh.
+# The MT5 program files come from a private GitHub release (fetch-mt5.sh),
+# so the service builds from GitHub like the API. Needs MT5_VENDOR_TOKEN.
 FROM debian:bookworm-slim
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -26,7 +27,11 @@ RUN dpkg --add-architecture i386 \
     && apt-get install -y --install-recommends winehq-stable \
     && rm -rf /var/lib/apt/lists/*
 
-COPY packages/mt5-terminal/vendor/mt5.tar.gz /tmp/mt5.tar.gz
+# Railway passes service variables to the build as ARGs. The token is
+# read-only and scoped to the one private vendor repository.
+ARG MT5_VENDOR_TOKEN
+COPY packages/mt5-terminal/fetch-mt5.sh /gte/fetch-mt5.sh
+RUN MT5_VENDOR_TOKEN="$MT5_VENDOR_TOKEN" sh /gte/fetch-mt5.sh
 COPY packages/mt5-terminal/install-mt5.sh /gte/install-mt5.sh
 RUN sh /gte/install-mt5.sh
 
