@@ -649,6 +649,26 @@ no per-pair tuning; 6 pairs tested, Bonferroni bar (one-sided 99.17%).
   demo at 0.25%; not for a paid challenge. Don't switch the gate off because
   of this (that would be fitting again; gate-off is ~0 in both periods).
 
+## Gold Order Block Retest: why it loses, sweep-aware stops (2026-12-16, main session)
+
+scripts/gold_loss_review.py. User spotted a liquidity sweep on the last gold
+stop-out (stop just above the prior lower high, taken out, then price fell to
+target).
+- **Live paper signals Sep-Dec 2026, 35 usable trades (9 wins):** losers were
+  19 wrong direction (no target within 48 h), 5 sweeps (at most 0.6R past the
+  stop, then target), 2 late. Stop sitting 0-0.6 ATR beyond the nearest swing:
+  8 trades, 0 wins; otherwise 9 of 27. 13 of 26 losers were +0.5R first.
+  Counter-4H-trend entries won 2/11 vs 7/24.
+- **Backtest on HFM 1H, protection on, spread + $0.10:** 2023-24 (primary, not
+  used to form the ideas) baseline +0.027 R/t, max DD 10.2%; skip trades with
+  the stop at the liquidity +0.032, DD 8.3%; move that stop to the swing +
+  1 ATR +0.048, DD 8.2% (all 95% intervals span zero). 2025-26: baseline
+  -0.019, skip -0.005, move -0.018. **Sweep-aware stops help a little in
+  2023-24 and not at all in 2025-26; gold OBR stays about break-even, so gold
+  orders stay paused.** The main loss cause is entry direction, not stops.
+- Note: this scored gold 2025-26 for OBR variants only. The scalping
+  session's held-out 2025+ gold set is still unseen for any NEW gold idea.
+
 ## Session methodology note
 
 The squeeze breakout and fib confluence attempts both went through a
