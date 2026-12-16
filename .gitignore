@@ -105,3 +105,6 @@ secrets/
 # superpowers subagent-driven-development scratch workspace
 .superpowers/
 packages/mt5-terminal/vendor/
+
+# Dukascopy raw minute files (scripts/fetch_dukascopy.py cache)
+packages/engine/data/raw/dukascopy/
