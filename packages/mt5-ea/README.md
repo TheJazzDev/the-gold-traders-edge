@@ -20,6 +20,29 @@ The stop loss and take profit sit at the broker, so a trade closes whether or
 not the terminal is running. The terminal only has to be online when a signal
 arrives. A signal that arrives while it is offline is skipped, not placed late.
 
+## Trade protection
+
+Once a position is `trigger` R in profit (R = the distance from entry to the
+stop it was opened with), the EA closes `fraction` of it and moves the stop
+on the rest to `stop` R from entry. Defaults: half at +0.5R, rest to entry.
+It checks every second on a timer (`OnTick` only sees the chart's own
+symbol), so it keeps working when the API is unreachable.
+
+- The rule arrives on every poll as `PROTECT|on|fraction|trigger_r|stop_r`,
+  set from the dashboard's Controls page (`trade_protection_enabled`,
+  `protection_close_fraction`, `protection_trigger_r`, `protection_stop_r`),
+  and is saved in terminal globals (`GTE_cfg_*`).
+- `prot` is recorded before anything is closed, so a restart never closes a
+  second time; it only finishes moving the stop. A stop is never moved
+  back towards more risk.
+- When the volume can't be split (either part below the minimum lot) only
+  the stop moves.
+- The partial close is reported to `POST /v1/ea/orders/{id}/protect`, and the
+  fill report carries `risk_money`, so the dashboard's broker R counts both
+  halves.
+- The engine's backtest and paper tracker apply the same rule from candles
+  (`packages/engine/src/trading/protection.py`).
+
 ## Switches
 
 No order goes out unless all of these hold:

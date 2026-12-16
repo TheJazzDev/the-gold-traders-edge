@@ -4,6 +4,7 @@
 //|   try  -> an order was about to be sent                          |
 //|   pos  -> the position ticket, once filled                       |
 //|   done -> finished (closed and reported, or rejected)            |
+//| Trade protection adds its own fields (see GteProtect.mqh).       |
 //+------------------------------------------------------------------+
 #ifndef GTE_STATE_MQH
 #define GTE_STATE_MQH
@@ -33,7 +34,7 @@ void GteSet(const string field, const long signalId, const double value)
 
 void GteForget(const long signalId)
   {
-   string fields[] = {"try", "pos", "rep", "sl", "tp"};
+   string fields[] = {"try", "pos", "rep", "sl", "tp", "prot", "pstop", "plots", "pprice", "prep"};
    for(int i = 0; i < ArraySize(fields); i++)
       GlobalVariableDel(GteKey(fields[i], signalId));
   }

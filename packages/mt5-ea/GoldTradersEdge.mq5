@@ -4,10 +4,11 @@
 //| Asks the bot's API for new signals every few seconds, places     |
 //| each one as a market order with its stop loss and take profit,   |
 //| and reports fills and closes back. Attach it to ONE chart; the   |
-//| chart's symbol does not matter.                                  |
+//| chart's symbol does not matter. Once a position reaches the      |
+//| protection trigger it closes part and moves the stop (GteProtect).|
 //+------------------------------------------------------------------+
 #property copyright "Gold Trader's Edge"
-#property version   "1.00"
+#property version   "1.10"
 #property strict
 
 input string InpApiUrl = "https://the-gold-traders-edge-production.up.railway.app"; // API address
@@ -28,9 +29,11 @@ input string InpBridgeFolder = "";          // Server only: send requests throug
 #include "GteRisk.mqh"
 #include "GteOrders.mqh"
 #include "GteReports.mqh"
+#include "GteProtect.mqh"
 
 string gteMode = "unknown";
 string gteLastContact = "never";
+datetime gteLastPoll = 0;
 
 int OnInit()
   {
@@ -44,7 +47,7 @@ int OnInit()
       Alert("GTE: this is not a demo account. Set InpAllowLiveAccount to true to trade it.");
       return INIT_PARAMETERS_INCORRECT;
      }
-   EventSetTimer(MathMax(InpPollSeconds, 2));
+   EventSetTimer(1); // protection checks every second; the API is polled every InpPollSeconds
    GteShowStatus();
    return INIT_SUCCEEDED;
   }
@@ -57,10 +60,15 @@ void OnDeinit(const int reason)
 
 void OnTick()
   {
+   GteProtectAll(); // only this chart's ticks arrive here; the timer covers every symbol
   }
 
 void OnTimer()
   {
+   GteProtectAll();
+   if(TimeLocal() - gteLastPoll < MathMax(InpPollSeconds, 2))
+      return;
+   gteLastPoll = TimeLocal();
    GteSendReports();
 
    string json = "{\"terminal\":\"" + GteJsonText(InpLabel) + "\""

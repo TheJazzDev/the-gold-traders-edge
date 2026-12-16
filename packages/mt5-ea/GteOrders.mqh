@@ -9,6 +9,7 @@
 #include "GteHttp.mqh"
 #include "GteState.mqh"
 #include "GteRisk.mqh"
+#include "GteProtect.mqh"
 
 CTrade gteTrade;
 
@@ -148,7 +149,8 @@ void GtePlaceOrder(const long signalId, const string symbol, const string direct
    GteStopIsSet(ticket, stopLoss, takeProfit);
   }
 
-// One poll response: MODE|.., RISK|.., then ORDER|id|symbol|direction|entry|sl|tp|reference
+// One poll response: MODE|.., RISK|.., PROTECT|on|fraction|trigger_r|stop_r,
+// then ORDER|id|symbol|direction|entry|sl|tp|reference
 void GteHandlePoll(const string text, string &mode)
   {
    string lines[];
@@ -162,6 +164,8 @@ void GteHandlePoll(const string text, string &mode)
          mode = parts[1];
       else if(fields >= 2 && parts[0] == "RISK")
          risk = StringToDouble(parts[1]);
+      else if(fields >= 5 && parts[0] == "PROTECT")
+         GteSaveProtection(parts);
       else if(fields >= 7 && parts[0] == "ORDER" && mode == "live" && risk > 0.0)
          GtePlaceOrder(StringToInteger(parts[1]), parts[2], parts[3], StringToDouble(parts[4]),
                        StringToDouble(parts[5]), StringToDouble(parts[6]), risk);

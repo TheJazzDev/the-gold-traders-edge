@@ -7,6 +7,18 @@
 
 #include "GteHttp.mqh"
 #include "GteState.mqh"
+#include "GteProtect.mqh"
+
+// Money lost if the position's opening stop is hit, in account currency.
+double GteRiskMoney(const ulong deal, const long signalId)
+  {
+   ENUM_ORDER_TYPE type = HistoryDealGetInteger(deal, DEAL_TYPE) == DEAL_TYPE_BUY ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
+   double loss = 0.0;
+   if(!OrderCalcProfit(type, HistoryDealGetString(deal, DEAL_SYMBOL), HistoryDealGetDouble(deal, DEAL_VOLUME),
+                       HistoryDealGetDouble(deal, DEAL_PRICE), GteGet("sl", signalId), loss))
+      return 0.0;
+   return MathAbs(loss);
+  }
 
 bool GteReportFill(const long signalId, const ulong ticket)
   {
@@ -23,6 +35,7 @@ bool GteReportFill(const long signalId, const ulong ticket)
                     + ",\"stop_loss\":" + GteNumber(GteGet("sl", signalId))
                     + ",\"take_profit\":" + GteNumber(GteGet("tp", signalId))
                     + ",\"broker_symbol\":\"" + GteJsonText(HistoryDealGetString(deal, DEAL_SYMBOL)) + "\""
+                    + (GteRiskMoney(deal, signalId) > 0.0 ? ",\"risk_money\":" + GteNumber(GteRiskMoney(deal, signalId)) : "")
                     + ",\"account\":\"" + IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) + "\"}";
       string response;
       int status = GtePost("/v1/ea/orders/" + IntegerToString(signalId) + "/fill", json, response);
@@ -87,6 +100,8 @@ void GteSendReports()
             continue;
          GteSet("rep", signalId, 1.0);
         }
+      if(GteHas("plots", signalId) && !GteHas("prep", signalId) && GteReportProtect(signalId))
+         GteSet("prep", signalId, 1.0);
       if(!PositionSelectByTicket(ticket) && GteReportClose(signalId, ticket))
         {
          Print("GTE: signal ", signalId, " closed and reported");
