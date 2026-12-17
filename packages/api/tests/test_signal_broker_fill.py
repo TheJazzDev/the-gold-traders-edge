@@ -129,3 +129,12 @@ def test_analytics_counts_a_protected_stop_as_a_win():
     real_loss = Signal(status=SignalStatus.CLOSED_SL, pnl_pips=-100.0, risk_pips=100.0)
     assert _is_win(protected) is True
     assert _is_win(real_loss) is False
+
+
+def test_signal_detail_shows_when_protection_kicked_in(client, db):
+    signal_id = _signal(db)
+    row = db.query(Signal).get(signal_id)
+    row.protected_at = datetime(2026, 12, 17, 12, 0)
+    db.commit()
+    body = client.get(f'/v1/signals/{signal_id}').json()
+    assert body['protected_at'].startswith('2026-12-17T12:00')

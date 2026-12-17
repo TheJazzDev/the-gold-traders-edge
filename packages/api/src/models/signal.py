@@ -54,6 +54,7 @@ class SignalResponse(BaseModel):
     pnl: Optional[float] = None
     pnl_pct: Optional[float] = None
     pnl_pips: Optional[float] = None
+    protected_at: Optional[datetime] = None  # trade protection banked part of it (paper)
 
     # Additional info
     notes: Optional[str] = None
