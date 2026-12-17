@@ -698,6 +698,18 @@ target).
   (196), AS wick -0.036 (308), RN wick -0.041 (336); win rates 30-36% vs
   ~33% breakeven. Wick confirmation beats close-only at every level, but
   none clears zero, so nothing was tested on 2023-26.
+- **Dollar / real-yield direction filter (scripts/gold_macro_test.py, rules
+  committed first 9f93230): FAIL, but the best direction lead so far.**
+  20-day change of DXY and FRED DFII10 (previous day's value), buy gold only
+  when falling, sell only when rising; on gold OBR, protection on, 2019-22:
+  no filter -0.064 R/t (637, -20.3%, DD 21.3%); real yield -0.039 (365, DD
+  10.6%); dollar -0.032 (352, DD 9.7%); both agree -0.017 (225, -1.9%, DD
+  5.4%). It cuts the damage by about 90% but stays below zero, so nothing
+  was tested on 2023-26. Keep it as the direction leg of any future gold
+  strategy; the OBR entry itself has no edge.
+- Live 2026-12-17: two gold paper buys, both protected (OBR-1217-01 +0.25R,
+  OBR-1217-02 +1.25R), both against the 5-day move and 4H trend (that filter
+  would have blocked both), stops 1.2-1.4 ATR past the nearest swing low.
 - Note: this scored gold 2025-26 for OBR variants only. The scalping
   session's held-out 2025+ gold set is still unseen for any NEW gold idea.
 
