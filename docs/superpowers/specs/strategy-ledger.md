@@ -707,6 +707,13 @@ target).
   5.4%). It cuts the damage by about 90% but stays below zero, so nothing
   was tested on 2023-26. Keep it as the direction leg of any future gold
   strategy; the OBR entry itself has no edge.
+- **Order block + rejection wick (scripts/gold_confluence_test.py, rules
+  committed first d74a08e): not proven, but the first version above zero.**
+  2019-22, protection on, after costs: order block + wick -0.036 R/t (269,
+  -4.8%, DD 7.0%); order block + wick + dollar/real-yield agreement +0.011
+  R/t (101 trades, +0.6%, DD 3.0%), lower bound -0.152, so it fails the bar
+  and nothing was tested on 2023-26. Each confluence helped: OBR alone -0.064,
+  + macro -0.017, + macro + wick +0.011. Too few trades to call it an edge.
 - Live 2026-12-17: two gold paper buys, both protected (OBR-1217-01 +0.25R,
   OBR-1217-02 +1.25R), both against the 5-day move and 4H trend (that filter
   would have blocked both), stops 1.2-1.4 ATR past the nearest swing low.
