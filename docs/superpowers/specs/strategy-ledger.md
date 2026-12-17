@@ -689,6 +689,15 @@ target).
   -0.041 R/t, -10.1% at 0.5% risk, max DD 17.8%. A mechanical swing sweep is
   far too common to be an edge on gold; the user's chart read uses context
   this rule doesn't capture.
+- **Which levels give real sweeps (scripts/gold_level_sweeps.py, rules
+  committed first bf0fee9): NONE.** 2019-22, every first sweep of previous
+  day / Asian session / previous week highs-lows, $50 round numbers and any
+  1H swing, closing back inside (or with a rejection wick >= half the
+  candle), scored as entry at the close, stop past the extreme + 0.2 ATR,
+  2R target, 72 h, after costs. All 10 negative: best PD wick -0.024 R/t
+  (196), AS wick -0.036 (308), RN wick -0.041 (336); win rates 30-36% vs
+  ~33% breakeven. Wick confirmation beats close-only at every level, but
+  none clears zero, so nothing was tested on 2023-26.
 - Note: this scored gold 2025-26 for OBR variants only. The scalping
   session's held-out 2025+ gold set is still unseen for any NEW gold idea.
 
