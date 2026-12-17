@@ -1,6 +1,8 @@
 """
 Telegram message bodies (HTML parse mode), kept apart from the sending
-logic in telegram_subscriber.py. All pip/price/dollar math goes through
+logic in telegram_subscriber.py. Short by design (2026-12-17 redesign): a
+signal is a few lines; each follow-up (partial profit, target, stop) is a
+small message sent as a reply to the signal. All pip/price/dollar math goes through
 `instruments`, so a forex signal is never rendered with gold's pip size.
 """
 
@@ -9,62 +11,63 @@ from typing import Optional
 from instruments import format_price, lot_size_pnl, price_to_pips
 
 
-def _money(value: float) -> str:
-    return f"{'+' if value >= 0 else '-'}${abs(value):,.2f}"
+STRATEGY_NAMES = {
+    "Order Block Retest": "Order block",
+    "Asian Range London Breakout": "London breakout",
+}
 
 
-def _lot_line(lots: float) -> str:
-    return f"{lots:.2f} lot"
+def _label(reference_id: Optional[str]) -> str:
+    return reference_id or "this signal"
+
+
+def _per_lot(symbol: str, move: float, price: float) -> float:
+    """Dollars for 0.01 lot over a price move (signed)."""
+    return lot_size_pnl(symbol, move, lot_sizes=(0.01,), price=price)[0][1]
+
+
+def _is_gold(symbol: str) -> bool:
+    return symbol.upper().startswith("XAU")
 
 
 def format_signal_message(signal) -> str:
     """New-signal message. `signal` is a ValidatedSignal (or anything with
-    the same attributes)."""
+    the same attributes). Kept to a few lines: what, where, how much."""
     symbol = signal.symbol
-    direction_emoji = "🟢" if signal.direction == "LONG" else "🔴"
-    arrow = "📈" if signal.direction == "LONG" else "📉"
-    confidence_stars = "⭐" * int(signal.confidence * 5)
+    long = signal.direction == "LONG"
+    risk = abs(signal.entry_price - signal.stop_loss)
+    reward = abs(signal.take_profit - signal.entry_price)
+    reference = getattr(signal, "reference_id", None) or symbol
+    lines = [
+        f"{'🟢' if long else '🔴'} <b>{'BUY' if long else 'SELL'} {reference}</b>",
+        f"Entry {format_price(symbol, signal.entry_price)} · SL {format_price(symbol, signal.stop_loss)} · "
+        f"TP {format_price(symbol, signal.take_profit)}",
+    ]
+    if not _is_gold(symbol):
+        lines.append(f"Stop {price_to_pips(symbol, risk):.1f} pips · Target {price_to_pips(symbol, reward):.1f} pips "
+                     f"(1:{signal.risk_reward_ratio:.1f})")
+    lines.append(f"Per 0.01 lot: risk ${abs(_per_lot(symbol, -risk, signal.stop_loss)):,.2f} · "
+                 f"reward ${_per_lot(symbol, reward, signal.take_profit):,.2f}")
+    strategy = STRATEGY_NAMES.get(signal.strategy_name, signal.strategy_name)
+    lines.append(f"{strategy} · {signal.timeframe.upper()} · {signal.timestamp:%d %b %H:%M} UTC")
+    return "\n".join(lines)
 
-    risk_distance = abs(signal.entry_price - signal.stop_loss)
-    reward_distance = abs(signal.take_profit - signal.entry_price)
-    risk_pips = price_to_pips(symbol, risk_distance)
-    reward_pips = price_to_pips(symbol, reward_distance)
 
-    risk_rows = lot_size_pnl(symbol, -risk_distance, price=signal.stop_loss)
-    reward_rows = lot_size_pnl(symbol, reward_distance, price=signal.take_profit)
-    lot_rows = "\n".join(
-        f"├ {_lot_line(lots)}: {_money(risk)} / {_money(reward)}"
-        for (lots, risk), (_, reward) in zip(risk_rows, reward_rows)
-    )
-
-    time_str = signal.timestamp.strftime("%Y-%m-%d %H:%M UTC")
-    reference_id = getattr(signal, "reference_id", None)
-    id_line = f"<b>ID:</b> {reference_id}\n" if reference_id else ""
-
-    return f"""
-{direction_emoji} <b>NEW {signal.direction} SIGNAL</b> {arrow}
-
-{id_line}<b>Symbol:</b> {symbol}
-<b>Strategy:</b> {signal.strategy_name}
-<b>Timeframe:</b> {signal.timeframe}
-<b>Time:</b> {time_str}
-
-💰 <b>TRADE DETAILS</b>
-├ Entry: {format_price(symbol, signal.entry_price)}
-├ Stop Loss: {format_price(symbol, signal.stop_loss)}
-├ Take Profit: {format_price(symbol, signal.take_profit)}
-
-📊 <b>RISK MANAGEMENT</b>
-├ Risk: {risk_pips:.1f} pips
-├ Reward: {reward_pips:.1f} pips
-├ R:R Ratio: 1:{signal.risk_reward_ratio:.2f}
-├ Confidence: {signal.confidence:.0%} {confidence_stars}
-
-💵 <b>RISK / REWARD BY LOT SIZE</b>
-{lot_rows}
-
-{signal.notes or ""}
-""".strip()
+def format_protect_message(
+    *,
+    reference_id: Optional[str],
+    symbol: str,
+    entry_price: float,
+    trigger_price: float,
+    banked_r: float,
+    close_fraction: float = 0.5,
+    trigger_r: float = 0.5,
+) -> str:
+    """Trade protection closed part of the trade and moved the stop."""
+    part = "half" if abs(close_fraction - 0.5) < 1e-9 else f"{close_fraction:.0%}"
+    return (f"🛡️ <b>{_label(reference_id)}</b> · {part} closed at +{trigger_r:g}R "
+            f"({format_price(symbol, trigger_price)})\n"
+            f"Stop moved to entry {format_price(symbol, entry_price)} · +{banked_r:.2f}R banked")
 
 
 def format_close_message(
@@ -80,49 +83,27 @@ def format_close_message(
     stop_loss: Optional[float] = None,
     protected: bool = False,
 ) -> str:
-    """Resolution message (TP hit, SL hit, or expired with no resolution).
-    outcome: "closed_tp", "closed_sl", or "expired". `protected`: trade
-    protection banked part earlier, so pips and P&L come from the blended
-    R (r_multiple x the entry-to-stop distance), not the last exit alone."""
-    label = reference_id or "this signal"
-
-    if protected and outcome == "closed_sl":
-        headline = f"🛡️ <b>PROTECTED</b> — {label}: part banked in profit, rest stopped at its moved stop"
-    elif protected and outcome == "closed_tp":
-        headline = f"✅ <b>TAKE PROFIT HIT</b> — {label} (part banked earlier)"
-    elif outcome == "closed_tp":
-        headline = f"✅ <b>TAKE PROFIT HIT</b> — {label}"
-    elif outcome == "closed_sl":
-        headline = f"❌ <b>STOP LOSS HIT</b> — {label}"
+    """Result of a signal, sent as a reply to it. outcome: "closed_tp",
+    "closed_sl" or "expired". With `protected`, part was banked earlier, so
+    the money line counts both parts (r_multiple x the entry-to-stop distance)."""
+    label = f"<b>{_label(reference_id)}</b>"
+    if outcome == "expired" or exit_price is None:
+        return f"⌛ {label} · expired with no result"
+    r_text = f"<b>{r_multiple:+.2f}R</b>" if r_multiple is not None else ""
+    price = format_price(symbol, exit_price)
+    if outcome == "closed_tp":
+        head = f"✅ {label} · target hit {price} · {r_text}"
+    elif protected:
+        head = f"⚪ {label} · rest closed at entry {price} · {r_text}"
     else:
-        headline = f"⌛ <b>EXPIRED (no resolution)</b> — {label}"
-
-    exit_line = ""
-    pnl_block = ""
-    if exit_price is not None:
-        move = exit_price - entry_price
-        if direction != "LONG":
-            move = -move
-        if protected and r_multiple is not None and stop_loss is not None:
-            move = r_multiple * abs(entry_price - stop_loss)
-        exit_line = (
-            f"├ Exit: {format_price(symbol, exit_price)}\n"
-            f"├ Pips: {price_to_pips(symbol, move):+.1f} pips\n"
-        )
-        lot_rows = "\n".join(
-            f"├ {_lot_line(lots)}: {_money(pnl)}"
-            for lots, pnl in lot_size_pnl(symbol, move, price=exit_price)
-        )
-        pnl_block = f"\n\n💵 <b>P&amp;L BY LOT SIZE</b>\n{lot_rows}"
-
-    result_line = f"Result: {r_multiple:+.2f}R" if r_multiple is not None else ""
-
-    return f"""
-{headline}
-
-<b>Symbol:</b> {symbol} {direction}
-<b>Strategy:</b> {strategy_name}
-
-├ Entry: {format_price(symbol, entry_price)}
-{exit_line}{result_line}{pnl_block}
-""".strip()
+        head = f"❌ {label} · stopped out {price} · {r_text}"
+    move = exit_price - entry_price if direction == "LONG" else entry_price - exit_price
+    if protected and r_multiple is not None and stop_loss is not None:
+        move = r_multiple * abs(entry_price - stop_loss)
+    money = _per_lot(symbol, move, exit_price)
+    sign = "+" if money >= 0 else "-"
+    pips = "" if _is_gold(symbol) else f" ({price_to_pips(symbol, move):+.1f} pips)"
+    lines = [head, f"Per 0.01 lot: {sign}${abs(money):,.2f}{pips}"]
+    if protected and outcome == "closed_tp":
+        lines.append("Includes the half banked earlier")
+    return "\n".join(lines)

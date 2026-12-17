@@ -2,7 +2,7 @@
 Database models for trading signals and performance tracking.
 """
 
-from sqlalchemy import Column, Integer, String, Float, DateTime, Enum, Text, create_engine, inspect, text
+from sqlalchemy import BigInteger, Column, Integer, String, Float, DateTime, Enum, Text, create_engine, inspect, text
 from sqlalchemy import inspect as sa_inspect  # the real one, for the re-check after a failed ALTER
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.sql import func
@@ -80,6 +80,7 @@ class Signal(Base):
     executed_at = Column(DateTime, nullable=True)  # When trade was executed
     closed_at = Column(DateTime, nullable=True)    # When trade was closed
     protected_at = Column(DateTime, nullable=True)  # trade protection banked part (trading/protection.py)
+    telegram_message_id = Column(BigInteger, nullable=True)  # the signal's Telegram message; follow-ups reply to it
     created_at = Column(DateTime, nullable=False, server_default=func.now())
     updated_at = Column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now())
 
@@ -152,6 +153,7 @@ def init_database(database_url: str = "sqlite:///signals.db"):
     Base.metadata.create_all(engine)
     ensure_signal_reference_id_column(engine)
     ensure_signal_protected_column(engine)
+    ensure_signal_telegram_column(engine)
     return engine
 
 
@@ -178,6 +180,10 @@ def ensure_signal_reference_id_column(engine):
 def ensure_signal_protected_column(engine):
     """Same check-and-alter as ensure_signal_reference_id_column, for protected_at."""
     add_column_if_missing(engine, 'signals', 'protected_at', 'TIMESTAMP')
+
+
+def ensure_signal_telegram_column(engine):
+    add_column_if_missing(engine, 'signals', 'telegram_message_id', 'BIGINT')
 
 
 def add_column_if_missing(engine, table: str, column: str, sql_type: str) -> None:

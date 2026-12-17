@@ -149,36 +149,47 @@ class TelegramSubscriber:
             logger.error("Cannot send Telegram message: 'requests' library not installed")
             return False
 
-        # Format signal message
         message = self._format_signal_message(validated_signal)
+        message_id = self._post(message)
+        if message_id is None:
+            return False
+        logger.info(f"📱 Signal sent to Telegram: {getattr(validated_signal, 'reference_id', None)}")
+        self._remember_message(getattr(validated_signal, 'reference_id', None), message_id)
+        return True
 
-        # Send to Telegram
+    def _post(self, text: str, reply_to: Optional[int] = None) -> Optional[int]:
+        """Send one message; its Telegram message_id, or None if it failed.
+        With `reply_to`, Telegram shows it as a reply quoting that message
+        (and still sends it if that message was deleted)."""
+        payload = {"chat_id": self.chat_id, "text": text, "parse_mode": "HTML"}
+        if reply_to:
+            payload["reply_parameters"] = {"message_id": int(reply_to), "allow_sending_without_reply": True}
         try:
-            response = requests.post(
-                self.api_url,
-                json={
-                    "chat_id": self.chat_id,
-                    "text": message,
-                    "parse_mode": "HTML"
-                },
-                timeout=10
-            )
-
-            if response.status_code == 200:
-                logger.info(
-                    f"📱 Signal sent to Telegram: {validated_signal.direction} @ "
-                    f"${validated_signal.entry_price:.2f}"
-                )
-                return True
-            else:
-                logger.error(
-                    f"Telegram API error: {response.status_code} - {response.text}"
-                )
-                return False
-
+            response = requests.post(self.api_url, json=payload, timeout=10)
         except requests.exceptions.RequestException as e:
             logger.error(f"Failed to send Telegram message: {e}")
-            return False
+            return None
+        if response.status_code != 200:
+            logger.error(f"Telegram API error: {response.status_code} - {response.text}")
+            return None
+        try:
+            return int(response.json()["result"]["message_id"])
+        except Exception:
+            return 0  # sent, but no id to reply to later
+
+    def _remember_message(self, reference_id: Optional[str], message_id: int) -> None:
+        """Save the signal's message id so follow-ups can reply to it."""
+        if not (self.database_url and reference_id and message_id):
+            return
+        try:
+            from database.connection import DatabaseManager
+            from database.models import Signal
+            with DatabaseManager(self.database_url).session_scope() as session:
+                row = session.query(Signal).filter(Signal.reference_id == reference_id).first()
+                if row is not None:
+                    row.telegram_message_id = message_id
+        except Exception as e:
+            logger.error(f"Could not save the Telegram message id for {reference_id}: {e}")
 
     def send_close_notification(
         self,
@@ -193,6 +204,7 @@ class TelegramSubscriber:
         r_multiple: Optional[float],
         stop_loss: Optional[float] = None,
         protected: bool = False,
+        reply_to: Optional[int] = None,
     ) -> bool:
         """
         Notify Telegram that a signal resolved (TP hit, SL hit, or expired
@@ -233,7 +245,22 @@ class TelegramSubscriber:
             protected=protected,
         )
 
-        return self.send_custom_message(message)
+        return self._send_follow_up(message, reply_to)
+
+    def send_protect_notification(self, *, reference_id: Optional[str], symbol: str, entry_price: float,
+                                  trigger_price: float, banked_r: float, close_fraction: float = 0.5,
+                                  trigger_r: float = 0.5, reply_to: Optional[int] = None) -> bool:
+        """Trade protection closed part and moved the stop (a reply to the signal)."""
+        from signals.subscribers.telegram_messages import format_protect_message
+        message = format_protect_message(reference_id=reference_id, symbol=symbol, entry_price=entry_price,
+                                         trigger_price=trigger_price, banked_r=banked_r,
+                                         close_fraction=close_fraction, trigger_r=trigger_r)
+        return self._send_follow_up(message, reply_to)
+
+    def _send_follow_up(self, message: str, reply_to: Optional[int]) -> bool:
+        if not self.enabled or not self._enabled_in_settings() or requests is None:
+            return False
+        return self._post(message, reply_to=reply_to) is not None
 
     def _format_signal_message(self, signal) -> str:
         return format_signal_message(signal)
@@ -259,22 +286,7 @@ class TelegramSubscriber:
             logger.error("Cannot send Telegram message: 'requests' library not installed")
             return False
 
-        try:
-            response = requests.post(
-                self.api_url,
-                json={
-                    "chat_id": self.chat_id,
-                    "text": message,
-                    "parse_mode": "HTML"
-                },
-                timeout=10
-            )
-
-            return response.status_code == 200
-
-        except requests.exceptions.RequestException as e:
-            logger.error(f"Failed to send custom message: {e}")
-            return False
+        return self._post(message) is not None
 
     def send_test_message(self) -> bool:
         """

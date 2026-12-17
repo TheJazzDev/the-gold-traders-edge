@@ -114,9 +114,7 @@ class DatabaseSubscriber:
 
         # Save to database using repository
         with self.db_manager.session_scope() as session:
-            signal.reference_id = generate_reference_id(
-                session, validated_signal.strategy_name, validated_signal.timestamp
-            )
+            signal.reference_id = generate_reference_id(session, validated_signal.symbol)
 
             repository = SignalRepository(session)
             saved_signal = repository.create(signal)

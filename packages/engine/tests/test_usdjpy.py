@@ -59,17 +59,17 @@ class TestTelegram:
             strategy_name="Asian Range London Breakout", timeframe="1h",
             risk_reward_ratio=2.0, notes="", reference_id="ARLB-1109-01")
         text = format_signal_message(signal)
-        assert "Entry: 150.000" in text
-        assert "Risk: 75.0 pips" in text
-        # 1 lot: 0.75 yen x 100k = 75,000 yen at 149.25; 1.5 x 100k at 151.5
-        assert "1.00 lot: -$502.51 / +$990.10" in text
+        assert "Entry 150.000" in text
+        assert "Stop 75.0 pips" in text
+        # 0.01 lot: 0.75 yen x 1k = 750 yen at 149.25; 1.5 x 1k at 151.5
+        assert "Per 0.01 lot: risk $5.03 · reward $9.90" in text
 
     def test_close_dollars_are_converted_at_the_exit_price(self):
         text = format_close_message(
             reference_id="ARLB-1109-01", symbol="USDJPY", direction="LONG",
             strategy_name="Asian Range London Breakout", entry_price=150.0,
             exit_price=151.5, outcome="closed_tp", r_multiple=2.0)
-        assert "1.00 lot: +$990.10" in text
+        assert "Per 0.01 lot: +$9.90" in text
 
 
 class TestSizing:

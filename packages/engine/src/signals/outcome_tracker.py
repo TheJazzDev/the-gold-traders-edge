@@ -131,9 +131,28 @@ class SignalOutcomeTracker:
                 r_multiple=r_multiple,
                 stop_loss=signal.stop_loss,
                 protected=getattr(signal, 'protected_at', None) is not None,
+                reply_to=getattr(signal, 'telegram_message_id', None),
             )
         except Exception:
             logger.error("Failed to send close notification", exc_info=True)
+
+    def _notify_protect(self, signal, rule: ProtectionRule, trigger_price: float, banked_r: float) -> None:
+        """Best-effort partial-profit message, as a reply to the signal."""
+        if self.telegram_subscriber is None:
+            return
+        try:
+            self.telegram_subscriber.send_protect_notification(
+                reference_id=signal.reference_id,
+                symbol=signal.symbol,
+                entry_price=signal.entry_price,
+                trigger_price=trigger_price,
+                banked_r=banked_r,
+                close_fraction=rule.close_fraction,
+                trigger_r=rule.trigger_r,
+                reply_to=getattr(signal, 'telegram_message_id', None),
+            )
+        except Exception:
+            logger.error("Failed to send partial-profit notification", exc_info=True)
 
     def check_candle(self, candle: pd.Series, candle_time) -> None:
         with self.db_manager.session_scope() as session:
@@ -197,6 +216,7 @@ class SignalOutcomeTracker:
         if r is None:
             if state.protected and sig.protected_at is None:
                 repo.mark_protected(sig.id, candle_time)
+                self._notify_protect(sig, rule, sig.entry_price + sign * rule.trigger_r * risk, state.banked_r)
             if self.expiry_hours is not None and \
                     market_hours_between(sig.timestamp, candle_time) > self.expiry_hours:
                 self._expire(repo, sig, candle_time,
