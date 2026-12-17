@@ -281,3 +281,13 @@ def test_pre_run_hook_applies_skip_news_days(tmp_path):
     seed_settings(worker.database_url, skip_news_days=False)
     refresh()
     assert validator.skip_news_days is False
+
+
+def test_live_gold_worker_runs_the_confluence(tmp_path):
+    from signals.gold_confluence import MacroBias
+    worker = make_worker(tmp_path)
+    seed_settings(worker.database_url)
+    strategy, _validator, _refresh = run_worker_and_capture_hook(worker, tmp_path)
+    assert strategy.config['require_rejection_wick'] is True
+    assert strategy.config['macro_filter'] is True
+    assert isinstance(strategy.macro_bias, MacroBias)

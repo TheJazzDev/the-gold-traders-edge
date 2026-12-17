@@ -37,6 +37,8 @@ def clone_strategy(strategy):
     state (e.g. OBR's re-entry cooldown) from the report thread."""
     clone = type(strategy)(config=dict(strategy.config))
     clone.rules_enabled = dict(strategy.rules_enabled)
+    if hasattr(strategy, 'macro_bias'):
+        clone.macro_bias = strategy.macro_bias  # read-only, safe to share
     return clone
 
 

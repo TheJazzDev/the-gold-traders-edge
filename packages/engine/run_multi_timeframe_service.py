@@ -50,6 +50,9 @@ from database.settings_repository import SettingsRepository
 from report import build_report_text
 from services.weekly_parity import LIVE_HISTORY_DAYS, ParityTarget, build_weekly_parity_text
 from trading.protection_settings import read_protection_rule
+from signals.gold_confluence import MacroBias, live_loader as macro_live_loader
+
+GOLD_LIVE_CONFLUENCE = {'require_rejection_wick': True, 'macro_filter': True}
 
 # Configure logging
 logging.basicConfig(
@@ -269,6 +272,15 @@ class TimeframeWorker:
                         strategy.rules_enabled[name] = False
                 expiry_hours = 48.0
                 logger.warning(f"   [{self.worker_id}] No tuned config found at {tuned_config_path}, using untuned defaults")
+
+            if self.spec.strategy_class is GoldStrategy:
+                # Live gold runs with the extra confluences (rejection wick +
+                # dollar/real-yield agreement), see signals/gold_confluence.py
+                # and the 2026-12-17 strategy-ledger entry. Backtests keep the
+                # plain tuned config.
+                strategy.config.update(GOLD_LIVE_CONFLUENCE)
+                strategy.macro_bias = MacroBias(macro_live_loader)
+                logger.info(f"   [{self.worker_id}] Gold confluence on: {GOLD_LIVE_CONFLUENCE}")
 
             enabled_names = [name for name, on in strategy.rules_enabled.items() if on]
             logger.info(f"   [{self.timeframe}] Enabled rules: {enabled_names}")

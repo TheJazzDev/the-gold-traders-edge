@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from analysis.technical import TechnicalAnalysis, TrendDirection
 from backtesting.engine import Signal, TradeDirection
 from signals.order_block_zones import detect_order_block
+from signals.gold_confluence import rejection_wick
 from analysis.trend_gate import ema_trend, trend_allows
 
 
@@ -69,6 +70,13 @@ class GoldStrategy:
         # bonus. Off by default; switched on only via the tuned config, and
         # only if it passes the held-out test (see analysis/trend_gate.py).
         'htf_trend_filter': False,
+
+        # Live confluences (signals/gold_confluence.py), off by default so
+        # backtests and research scripts are unchanged; the live gold worker
+        # switches them on. macro_filter needs strategy.macro_bias set, else
+        # no signal (fails closed).
+        'require_rejection_wick': False,
+        'macro_filter': False,
         'trend_ema_period': 200,
         'trend_slope_candles': 24,
     }
@@ -85,6 +93,7 @@ class GoldStrategy:
                 callers still passing legacy IDs.
         """
         self.config = {**self.DEFAULT_CONFIG, **(config or {})}
+        self.macro_bias = None  # signals.gold_confluence.MacroBias when macro_filter is on
         self.ta: Optional[TechnicalAnalysis] = None
         self.df: Optional[pd.DataFrame] = None
 
@@ -256,6 +265,14 @@ class GoldStrategy:
             )
             if not trend_allows(direction, htf_trend):
                 return result
+
+        long = direction == TradeDirection.LONG
+        if self.config['require_rejection_wick'] and not rejection_wick(
+                current['open'], current['high'], current['low'], current['close'], long):
+            return result
+        if self.config['macro_filter'] and (
+                self.macro_bias is None or not self.macro_bias.allows(df.index[idx], long)):
+            return result
 
         # Confidence bonus: the last two swing highs/lows anywhere in the
         # frame, which is what live ran (and what was validated) before
